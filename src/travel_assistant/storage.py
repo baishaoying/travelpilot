@@ -1,0 +1,345 @@
+"""SQLite persistence for sessions, synthetic demo orders and refund records."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import sqlite3
+import threading
+import uuid
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from travel_assistant.demo_seed import ORDERS, PRODUCTS
+from travel_assistant.models import SessionContext
+
+_LOCK = threading.Lock()
+
+
+class Storage:
+    """Thread-safe SQLite store. Order rows are demo data persisted locally only."""
+
+    def __init__(self, db_path: str | Path) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path, timeout=30)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_schema(self) -> None:
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS sessions ("
+                " session_id TEXT PRIMARY KEY,"
+                " state_json TEXT NOT NULL,"
+                " updated_at TEXT NOT NULL)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS orders ("
+                " order_id TEXT PRIMARY KEY,"
+                " product_id TEXT NOT NULL,"
+                " user_name TEXT NOT NULL,"
+                " city TEXT NOT NULL,"
+                " status TEXT NOT NULL,"
+                " amount INTEGER NOT NULL,"
+                " travelers INTEGER NOT NULL,"
+                " travel_date TEXT NOT NULL,"
+                " paid_at TEXT NOT NULL)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS refunds ("
+                " refund_id TEXT PRIMARY KEY,"
+                " order_id TEXT NOT NULL,"
+                " amount INTEGER NOT NULL,"
+                " status TEXT NOT NULL,"
+                " expected_arrival TEXT NOT NULL,"
+                " created_at TEXT NOT NULL)"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS invoices ("
+                " invoice_id TEXT PRIMARY KEY,"
+                " order_id TEXT NOT NULL,"
+                " title TEXT NOT NULL,"
+                " tax_no TEXT NOT NULL DEFAULT '',"
+                " amount INTEGER NOT NULL,"
+                " status TEXT NOT NULL,"
+                " created_at TEXT NOT NULL)"
+            )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(orders)").fetchall()}
+            if "traveler_id" not in cols:
+                conn.execute("ALTER TABLE orders ADD COLUMN traveler_id TEXT NOT NULL DEFAULT ''")
+            existing = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+            if existing == 0:
+                conn.executemany(
+                    "INSERT INTO orders (order_id, product_id, user_name, city, status,"
+                    " amount, travelers, travel_date, paid_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    [
+                        (
+                            o["order_id"],
+                            o["product_id"],
+                            o["user_name"],
+                            o["city"],
+                            o["status"],
+                            o["amount"],
+                            o["travelers"],
+                            o["travel_date"],
+                            o["paid_at"],
+                        )
+                        for o in ORDERS
+                    ],
+                )
+
+    def load_session(self, session_id: str) -> SessionContext:
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            row = conn.execute(
+                "SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        if not row:
+            return SessionContext(session_id=session_id)
+        try:
+            return SessionContext.from_dict(json.loads(row["state_json"]))
+        except (ValueError, TypeError):
+            return SessionContext(session_id=session_id)
+
+    def save_session(self, ctx: SessionContext) -> None:
+        ctx.history = ctx.history[-60:]
+        payload = json.dumps(ctx.to_dict(), ensure_ascii=False, default=str)
+        now = datetime.now().isoformat(timespec="microseconds")
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO sessions (session_id, state_json, updated_at) VALUES (?,?,?) "
+                "ON CONFLICT(session_id) DO UPDATE SET state_json=excluded.state_json,"
+                " updated_at=excluded.updated_at",
+                (ctx.session_id, payload, now),
+            )
+
+    def reset_session(self, session_id: str) -> None:
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
+
+    def list_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Return non-empty conversation summaries, newest updated first."""
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            rows = conn.execute(
+                "SELECT session_id, state_json, updated_at FROM sessions"
+                " ORDER BY updated_at DESC, rowid DESC LIMIT ?",
+                (limit * 3,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                ctx = SessionContext.from_dict(json.loads(row["state_json"]))
+            except (ValueError, TypeError):
+                continue
+            first_user = next((m["text"] for m in ctx.history if m.get("role") == "user"), "")
+            if not first_user:
+                continue
+            title = first_user if len(first_user) <= 20 else first_user[:19] + "…"
+            out.append(
+                {
+                    "session_id": row["session_id"],
+                    "title": title,
+                    "updated_at": row["updated_at"],
+                    "message_count": len(ctx.history),
+                }
+            )
+            if len(out) >= limit:
+                break
+        return out
+
+    def session_detail(self, session_id: str) -> dict[str, Any] | None:
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            row = conn.execute(
+                "SELECT state_json, updated_at FROM sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+        if not row:
+            return None
+        ctx = SessionContext.from_dict(json.loads(row["state_json"]))
+        first_user = next((m["text"] for m in ctx.history if m.get("role") == "user"), "新会话")
+        title = first_user if len(first_user) <= 20 else first_user[:19] + "…"
+        return {
+            "session_id": session_id,
+            "title": title,
+            "updated_at": row["updated_at"],
+            "history": ctx.history,
+            "plan": ctx.plan,
+            "active_task": ctx.active_task.label() if ctx.active_task else None,
+            "paused_tasks": [t.label() for t in ctx.paused_tasks],
+        }
+
+    @staticmethod
+    def _public_order(row: dict[str, Any]) -> dict[str, Any]:
+        d = dict(row)
+        raw_id = d.pop("traveler_id", "") or ""
+        d["traveler_id_masked"] = mask_id_number(raw_id)
+        return d
+
+    def get_order(self, order_id: str) -> dict[str, Any] | None:
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            row = conn.execute(
+                "SELECT * FROM orders WHERE UPPER(order_id) = UPPER(?)", (order_id.strip(),)
+            ).fetchone()
+        return self._public_order(dict(row)) if row else None
+
+    def list_orders(self) -> list[dict[str, Any]]:
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            rows = conn.execute("SELECT * FROM orders ORDER BY order_id").fetchall()
+        return [self._public_order(dict(r)) for r in rows]
+
+    def apply_refund(self, order_id: str) -> dict[str, Any]:
+        """Record a simulated refund locally and mark the demo order refunded."""
+        order = self.get_order(order_id)
+        if not order:
+            raise ValueError(f"未找到订单 {order_id}")
+        if order["status"] in ("已退款", "退款审核中"):
+            raise ValueError(f"订单 {order_id} 当前状态为「{order['status']}」，请勿重复提交退款")
+        now = datetime.now()
+        refund_id = "RF" + now.strftime("%Y%m%d%H%M%S") + uuid.uuid4().hex[:4].upper()
+        arrival_end = (now + timedelta(days=7)).strftime("%Y-%m-%d")
+        arrival_start = (now + timedelta(days=3)).strftime("%Y-%m-%d")
+        status = "退款审核中"
+        created_at = now.strftime("%Y-%m-%d %H:%M:%S")
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO refunds VALUES (?,?,?,?,?,?)",
+                (
+                    refund_id,
+                    order_id,
+                    order["amount"],
+                    status,
+                    f"{arrival_start} 至 {arrival_end}",
+                    created_at,
+                ),
+            )
+            conn.execute("UPDATE orders SET status = ? WHERE order_id = ?", (status, order_id))
+        updated = self.get_order(order_id) or order
+        return {
+            "refund_id": refund_id,
+            "order_id": order_id,
+            "amount": order["amount"],
+            "status": status,
+            "expected_arrival": f"{arrival_start} 至 {arrival_end}",
+            "order": updated,
+        }
+
+    def create_order(
+        self,
+        product_id: str,
+        travelers: int = 1,
+        travel_date: str | None = None,
+        user_name: str = "演示用户·自助下单",
+    ) -> dict[str, Any]:
+        """Create a new simulated order in local SQLite from a catalog product."""
+        prod = next((p for p in PRODUCTS if p["product_id"] == product_id.upper()), None)
+        if not prod:
+            raise ValueError(f"未找到产品编号 {product_id}")
+        if not 1 <= int(travelers) <= 20:
+            raise ValueError("出行人数需在 1–20 人之间")
+        travelers = int(travelers)
+        now = datetime.now()
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            ids = [r[0] for r in conn.execute("SELECT order_id FROM orders").fetchall()]
+            nums = [int(i[2:]) for i in ids if i.startswith("TP") and i[2:].isdigit()]
+            next_num = max(nums + [2026000]) + 1
+            order_id = f"TP{next_num:07d}"
+            tdate = travel_date or (now + timedelta(days=14)).strftime("%Y-%m-%d")
+            amount = int(prod["price"]) * travelers
+            conn.execute(
+                "INSERT INTO orders (order_id, product_id, user_name, city, status, amount,"
+                " travelers, travel_date, paid_at, traveler_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    order_id,
+                    prod["product_id"],
+                    user_name.strip() or "演示用户·自助下单",
+                    prod["city"],
+                    "待出行",
+                    amount,
+                    travelers,
+                    tdate,
+                    now.strftime("%Y-%m-%d %H:%M:%S"),
+                    "",
+                ),
+            )
+        return self.get_order(order_id) or {}
+
+    def get_invoice_for_order(self, order_id: str) -> dict[str, Any] | None:
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            row = conn.execute(
+                "SELECT * FROM invoices WHERE order_id = ? ORDER BY created_at DESC LIMIT 1",
+                (order_id.strip().upper(),),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def apply_invoice(self, order_id: str, title: str, tax_no: str = "") -> dict[str, Any]:
+        """Record a simulated invoice request locally."""
+        order = self.get_order(order_id)
+        if not order:
+            raise ValueError(f"未找到订单 {order_id}")
+        if order["status"] in ("已退款", "退款审核中"):
+            raise ValueError(f"订单当前状态为「{order['status']}」，退款中或已退款订单不可开票")
+        existing = self.get_invoice_for_order(order["order_id"])
+        if existing:
+            raise ValueError(
+                f"该订单已提交过发票申请（申请单号 {existing['invoice_id']}），请勿重复提交"
+            )
+        clean_title = title.strip()
+        clean_tax = tax_no.strip().upper()
+        if clean_title != "个人" and not clean_tax:
+            raise ValueError("企业抬头开票需要填写纳税人识别号（税号）")
+        now = datetime.now()
+        invoice_id = "INV" + now.strftime("%Y%m%d%H%M%S") + uuid.uuid4().hex[:3].upper()
+        status = "开票申请已受理（演示）"
+        created_at = now.strftime("%Y-%m-%d %H:%M:%S")
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            conn.execute(
+                "INSERT INTO invoices VALUES (?,?,?,?,?,?,?)",
+                (
+                    invoice_id,
+                    order["order_id"],
+                    clean_title,
+                    clean_tax,
+                    int(order["amount"]),
+                    status,
+                    created_at,
+                ),
+            )
+        return {
+            "invoice_id": invoice_id,
+            "order_id": order["order_id"],
+            "title": clean_title,
+            "tax_no": mask_id_number(clean_tax) if clean_tax else "",
+            "amount": int(order["amount"]),
+            "status": status,
+            "created_at": created_at,
+        }
+
+    def change_traveler(self, order_id: str, new_name: str, traveler_id: str) -> dict[str, Any]:
+        """Update traveler name & ID for a pending demo order in local SQLite."""
+        order = self.get_order(order_id)
+        if not order:
+            raise ValueError(f"未找到订单 {order_id}")
+        if order["status"] != "待出行":
+            raise ValueError(f"当前状态为「{order['status']}」，仅「待出行」订单支持自助修改出行人")
+        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
+            conn.execute(
+                "UPDATE orders SET user_name = ?, traveler_id = ? WHERE order_id = ?",
+                (new_name.strip(), traveler_id.strip().upper(), order["order_id"]),
+            )
+        updated = self.get_order(order_id) or order
+        updated["traveler_id_masked"] = mask_id_number(updated.get("traveler_id", ""))
+        updated.pop("traveler_id", None)
+        return updated
+
+
+def mask_id_number(raw: str) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    if len(s) >= 8:
+        return f"{s[:4]}**********{s[-3:]}"
+    return "*" * len(s)

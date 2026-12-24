@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TravelPilot 旅途小助手 · 智能对话</title>
+<style>
+:root {
+  --bg: #eef2f7; --card: #fff; --ink: #1a2436; --muted: #64748b; --line: #e2e8f0;
+  --teal: #0f766e; --teal-dark: #115e59; --indigo: #4f46e5;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  background: var(--bg); color: var(--ink); display: flex; flex-direction: column; overflow: hidden;
+}
+header {
+  background: linear-gradient(110deg, #0f766e 0%, #0d9488 45%, #3730a3 100%);
+  color: #fff; padding: 14px 26px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;
+}
+.brand h1 { font-size: 20px; font-weight: 800; letter-spacing: .5px; }
+.brand p { font-size: 12px; opacity: .88; margin-top: 3px; }
+.badges-top { display: flex; gap: 8px; align-items: center; }
+.pill-top { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3); padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+main { flex: 1; display: grid; grid-template-columns: 196px minmax(370px, 470px) 1fr; gap: 12px; padding: 14px 16px; min-height: 0; }
+.hist-pane { background: var(--card); border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; min-height: 0; box-shadow: 0 2px 8px rgba(15,23,42,.04); }
+.hist-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+.hist-item { border: 1px solid transparent; border-radius: 10px; padding: 8px 9px; cursor: pointer; position: relative; transition: background .15s; }
+.hist-item:hover { background: #f1f5f9; }
+.hist-item.active { background: #ecfdf5; border-color: #99f6e4; }
+.hist-item .h-t { font-size: 12.5px; font-weight: 600; color: #1e293b; line-height: 1.4; padding-right: 18px; word-break: break-all; }
+.hist-item .h-m { font-size: 10.5px; color: #94a3b8; margin-top: 4px; }
+.h-del { position: absolute; right: 5px; top: 6px; border: none; background: transparent; color: #94a3b8; font-size: 14px; cursor: pointer; padding: 1px 4px; border-radius: 4px; }
+.h-del:hover { background: #fee2e2; color: #dc2626; }
+.hist-empty { text-align: center; font-size: 11.5px; color: #94a3b8; padding: 18px 8px; line-height: 1.6; }
+.chat-pane { background: var(--card); border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; min-height: 0; box-shadow: 0 2px 8px rgba(15,23,42,.04); }
+.pane-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; background: #fafbfe; border-radius: 16px 16px 0 0; }
+.pane-head b { font-size: 14px; }
+.link-btn { background: #f1f5f9; color: #475569; border-radius: 7px; padding: 5px 10px; font-size: 12px; border: none; cursor: pointer; font-family: inherit; }
+.link-btn:hover { background: #e2e8f0; }
+.msgs { flex: 1; overflow-y: auto; padding: 16px 16px 10px; display: flex; flex-direction: column; gap: 13px; }
+.msg-row { display: flex; flex-direction: column; }
+.msg-row.user { align-items: flex-end; }
+.bubble-user { background: var(--teal); color: #fff; padding: 10px 14px; border-radius: 14px 14px 3px 14px; font-size: 14px; line-height: 1.6; max-width: 88%; white-space: pre-wrap; word-break: break-word; }
+.bubble-bot { background: #f8fafc; border: 1px solid #e5eaf3; border-radius: 4px 14px 14px 14px; padding: 12px 14px; max-width: 96%; font-size: 13.5px; line-height: 1.7; color: #243044; word-break: break-word; }
+.bubble-bot p { margin: 0 0 6px; }
+.bubble-bot p:last-child { margin-bottom: 0; }
+.cursor-blink { display: inline-block; color: var(--teal); font-weight: 700; animation: blink 0.85s infinite; }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+.tag-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; gap: 8px; }
+.intent-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.i-plan { background: #eef2ff; color: #4338ca; }
+.i-knowledge { background: #ecfeff; color: #0e7490; }
+.i-task { background: #fff7ed; color: #c2410c; }
+.i-chitchat { background: #f1f5f9; color: #475569; }
+.meta-ms { font-size: 11px; color: #94a3b8; }
+.hint-box { margin-top: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; padding: 7px 10px; border-radius: 8px; font-size: 12px; line-height: 1.5; }
+.src-list { margin-top: 9px; padding-top: 8px; border-top: 1px dashed #dbe3ef; display: flex; flex-direction: column; gap: 5px; }
+.src-item { font-size: 11px; color: #64748b; line-height: 1.45; }
+.src-item a { color: var(--teal); text-decoration: none; font-weight: 600; margin-left: 4px; }
+.lic { display: inline-block; background: #f1f5f9; color: #475569; border-radius: 4px; padding: 0 5px; font-size: 10px; margin-left: 4px; }
+.prod-grid { margin-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+.prod-card { background: #fff; border: 1px solid #e2e8f0; border-left: 3px solid var(--teal); border-radius: 9px; padding: 9px 11px; }
+.prod-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.prod-title { font-size: 13px; font-weight: 700; }
+.prod-price { font-size: 14px; font-weight: 800; color: #ea580c; white-space: nowrap; }
+.prod-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.prod-hl { font-size: 11px; color: #475569; margin-top: 4px; }
+.prod-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 7px; gap: 6px; }
+.order-mini { margin-top: 9px; background: #fff; border: 1px solid #e2e8f0; border-radius: 9px; padding: 8px 11px; font-size: 12px; }
+.composer { border-top: 1px solid var(--line); padding: 10px 14px 13px; background: #fafbfe; border-radius: 0 0 16px 16px; }
+.quick-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.q-chip { background: #f0fdfa; border: 1px solid #ccfbf1; color: #0f766e; font-size: 11px; padding: 4px 9px; border-radius: 999px; cursor: pointer; font-family: inherit; }
+.q-chip:hover { background: #ccfbf1; }
+.input-row { display: flex; gap: 8px; }
+.input-row input { flex: 1; border: 1px solid #d5dde8; border-radius: 10px; padding: 10px 12px; font-size: 13.5px; font-family: inherit; outline: none; }
+.input-row input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(15,118,110,.12); }
+.send-btn { background: var(--teal); color: #fff; border: none; border-radius: 10px; padding: 0 20px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.send-btn:disabled { opacity: .5; cursor: not-allowed; }
+.board-pane { background: var(--card); border: 1px solid var(--line); border-radius: 16px; display: flex; flex-direction: column; min-height: 0; box-shadow: 0 2px 8px rgba(15,23,42,.04); }
+.board-body { flex: 1; overflow-y: auto; padding: 16px 18px; }
+.board-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 12px; background: #f8fafc; border: 1px solid var(--line); border-radius: 11px; padding: 9px 11px; }
+.board-toolbar label { font-size: 12px; color: #475569; font-weight: 600; display: flex; align-items: center; gap: 5px; }
+.date-input { border: 1px solid #cbd5e1; border-radius: 7px; padding: 4px 7px; font-size: 12px; font-family: inherit; background: #fff; }
+.btn-board { font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer; font-family: inherit; }
+.btn-board:hover { background: #f0fdfa; border-color: #5eead4; color: #0f766e; }
+.btn-board.primary { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
+.wx-strip { background: #f0f9ff; border: 1px solid #bae6fd; color: #075985; border-radius: 11px; padding: 10px 14px; font-size: 12px; line-height: 1.65; margin-bottom: 12px; }
+.schem-box { background: #fbfcfe; border: 1px solid var(--line); border-radius: 13px; padding: 12px 14px; margin-bottom: 14px; }
+.schem-box h3 { font-size: 13px; margin-bottom: 6px; color: #1e293b; }
+.budget-banner { background: linear-gradient(115deg, #0f766e, #155e75); color: #fff; border-radius: 13px; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.budget-banner .t { font-size: 18px; font-weight: 800; }
+.budget-banner .s { font-size: 12px; opacity: .9; margin-top: 4px; }
+.budget-num { font-size: 26px; font-weight: 800; }
+.budget-num small { font-size: 12px; font-weight: 600; opacity: .9; margin-left: 6px; }
+.days-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+.day-box { border: 1px solid var(--line); border-radius: 13px; overflow: hidden; background: #fff; }
+.day-hd { background: #f8fafc; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.day-hd .d1 { font-size: 11px; font-weight: 800; color: var(--indigo); letter-spacing: 1px; }
+.day-hd .d2 { font-size: 14px; font-weight: 700; margin-top: 3px; }
+.day-hd .d3 { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.day-tip { font-size: 11px; color: #0369a1; background: #f0f9ff; padding: 7px 12px; border-bottom: 1px solid #e0f2fe; line-height: 1.5; }
+.spots-list { padding: 6px 12px 10px; }
+.spot-it { padding: 9px 0; border-bottom: 1px dashed #eef2f7; }
+.spot-it:last-child { border-bottom: none; }
+.sp-t { font-size: 11px; color: #475569; font-weight: 700; }
+.sp-n { font-size: 13.5px; font-weight: 700; margin-top: 2px; }
+.sp-m { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.sp-b { display: flex; gap: 6px; margin-top: 6px; }
+.mini-b { font-size: 11px; padding: 3px 8px; border-radius: 6px; border: none; cursor: pointer; font-family: inherit; font-weight: 600; }
+.mb-lock { background: #eef2ff; color: #4338ca; }
+.mb-lock.on { background: #4338ca; color: #fff; }
+.mb-swap { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+.mb-book { background: #0f766e; color: #fff; border-radius: 6px; padding: 4px 11px; }
+.mini-b:disabled { opacity: .4; cursor: not-allowed; }
+.badge-mini { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #ffedd5; color: #c2410c; margin-left: 4px; }
+.kv-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.kv-table th, .kv-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.kv-table th { background: #f8fafc; color: #475569; font-weight: 700; }
+.panel-box { background: #f8fafc; border: 1px solid var(--line); border-radius: 13px; padding: 15px 17px; margin-bottom: 14px; }
+.panel-box h3 { font-size: 14px; margin-bottom: 9px; }
+.tip-line { font-size: 12px; color: var(--muted); line-height: 1.65; }
+.err-toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #e11d48; color: #fff; padding: 10px 20px; border-radius: 10px; font-size: 13px; z-index: 99; display: none; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+@media (max-width: 1180px) { main { grid-template-columns: 170px 1fr; } .board-pane { grid-column: 1 / -1; min-height: 45vh; } body { overflow: auto; height: auto; } main { min-height: 80vh; } }
+@media (max-width: 760px) { main { grid-template-columns: 1fr; } .hist-pane { max-height: 150px; } }
+
+/* Runtime mode switches & settings modal */
+.switch-card { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.26); border-radius: 999px; padding: 4px 10px 4px 6px; display: flex; align-items: center; gap: 7px; color: #fff; font-size: 12px; font-weight: 600; }
+.sw-btn { position: relative; width: 34px; height: 19px; border-radius: 999px; background: rgba(255,255,255,.32); border: none; cursor: pointer; padding: 0; transition: background .2s; flex-shrink: 0; }
+.sw-btn .knob { position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: left .2s; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.sw-btn.on { background: #34d399; }
+.sw-btn.on .knob { left: 17px; }
+.sw-btn.big { width: 44px; height: 24px; }
+.sw-btn.big .knob { width: 19px; height: 19px; }
+.sw-btn.big.on { background: #0f766e; }
+.sw-btn.big.on .knob { left: 22px; }
+.sw-btn.light-off { background: #cbd5e1; }
+.sw-btn.light-off.on { background: #0f766e; }
+.gear-btn { background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 999px; padding: 5px 10px; font-size: 11.5px; cursor: pointer; font-family: inherit; }
+.gear-btn:hover { background: rgba(255,255,255,.3); }
+.modal-mask { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 80; display: none; align-items: center; justify-content: center; padding: 20px; }
+.modal { background: #fff; border-radius: 18px; width: 780px; max-width: 100%; max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 60px rgba(0,0,0,.25); }
+.modal-hd { padding: 18px 24px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: #fff; z-index: 2; }
+.modal-hd h2 { font-size: 18px; }
+.modal-bd { padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 18px; }
+.cfg-card { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; background: #fbfcfe; }
+.cfg-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.cfg-head b { font-size: 15px; }
+.cfg-row-sw { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; color: #334155; }
+.preset-row { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; font-size: 12px; color: var(--muted); }
+.preset-btn { background: #eef2ff; color: #4338ca; border: 1px solid #e0e7ff; border-radius: 999px; padding: 4px 11px; font-size: 12px; cursor: pointer; font-family: inherit; font-weight: 600; }
+.preset-btn:hover { background: #e0e7ff; }
+.f-label { font-size: 12px; font-weight: 600; color: #475569; margin: 9px 0 5px; display: block; }
+.f-input { width: 100%; border: 1px solid #d5dde8; border-radius: 9px; padding: 9px 12px; font-size: 13px; font-family: inherit; outline: none; background: #fff; }
+.f-input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(15,118,110,.1); }
+.kw-row { display: flex; gap: 8px; }
+.kw-row .f-input { flex: 1; }
+.btn-row { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; margin-top: 13px; }
+.btn-std { background: #0f766e; color: #fff; border: none; border-radius: 9px; padding: 9px 15px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.btn-std:disabled { opacity: .5; cursor: not-allowed; }
+.btn-line { background: #fff; color: #334155; border: 1px solid #cbd5e1; border-radius: 9px; padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.btn-line:hover { background: #f8fafc; }
+.btn-line:disabled { opacity: .5; cursor: not-allowed; }
+.btn-danger-line { background: #fff; color: #be123c; border: 1px solid #fecdd3; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
+.test-out { margin-top: 10px; font-size: 12px; line-height: 1.6; border-radius: 9px; padding: 9px 12px; display: none; }
+.test-out.ok { display: block; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+.test-out.bad { display: block; background: #fff1f2; border: 1px solid #fecdd3; color: #9f1239; }
+.test-out.info { display: block; background: #f1f5f9; color: #475569; }
+.close-x { background: #f1f5f9; color: #475569; border: none; border-radius: 8px; font-size: 16px; width: 32px; height: 32px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>TravelPilot · 旅途小助手</h1>
+    <p>流式对话 · 历史会话 · 下单/发票/改人闭环 · 大模型语义兜底 · 行程天气/雨天换室内/导出</p>
+  </div>
+  <div class="badges-top">
+    <div class="switch-card" title="点击拨动开关切换大模型模式；点右侧接入设置填写接口与 Key">
+      <button id="llmSwitch" class="sw-btn" role="switch" aria-checked="false" onclick="quickToggleLlm()"><span class="knob"></span></button>
+      <span>大模型</span>
+    </div>
+    <button class="gear-btn" onclick="openSettings('llm')">⚙ 接入设置</button>
+    <div class="switch-card" title="开启后，知识问答实时检索网页；选择 15 天内出发日期时可拉取 Open-Meteo 实时天气预报">
+      <button id="searchSwitch" class="sw-btn" role="switch" aria-checked="false" onclick="quickToggleSearch()"><span class="knob"></span></button>
+      <span>联网搜索</span>
+    </div>
+    <span class="pill-top" id="modePill">加载中…</span>
+  </div>
+</header>
+<main>
+  <aside class="hist-pane">
+    <div class="pane-head">
+      <b>历史会话</b>
+      <button class="link-btn" onclick="newSession()" title="新建会话，原会话保留在列表中">＋ 新建</button>
+    </div>
+    <div class="hist-list" id="sessionList">
+      <div class="hist-empty">暂无历史会话</div>
+    </div>
+  </aside>
+
+  <section class="chat-pane">
+    <div class="pane-head">
+      <b>在线对话</b>
+      <button class="link-btn" onclick="newSession()">开启新会话</button>
+    </div>
+    <div class="msgs" id="msgs"></div>
+    <div class="composer">
+      <div class="quick-row" id="quickRow"></div>
+      <div class="input-row">
+        <input id="chatInput" type="text" placeholder="输入消息，例如：我要退款 / 帮我开发票 / 预订 PKG-1001…" autocomplete="off">
+        <button class="send-btn" id="sendBtn" onclick="sendCurrent()">发送</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="board-pane">
+    <div class="pane-head">
+      <b>行程与业务看板</b>
+      <span class="tip-line" id="boardStatus">就绪</span>
+    </div>
+    <div class="board-body" id="board"></div>
+  </section>
+</main>
+
+<div class="modal-mask" id="settingsModal" onclick="if(event.target===this)closeSettings()">
+  <div class="modal">
+    <div class="modal-hd">
+      <h2>模式与接入设置</h2>
+      <button class="close-x" onclick="closeSettings()" title="关闭">✕</button>
+    </div>
+    <div class="modal-bd">
+      <div class="cfg-card" id="sec-llm">
+        <div class="cfg-head">
+          <b>🤖 是否接入大模型（LLM）</b>
+          <div class="cfg-row-sw">
+            <button id="mLlmSwitch" class="sw-btn big light-off" role="switch" aria-checked="false" onclick="toggleModalLlm()"><span class="knob"></span></button>
+            <span id="mLlmSwText">关闭中</span>
+          </div>
+        </div>
+        <div class="tip-line" style="margin-bottom:8px">关闭时走纯本地规则引擎（零外部请求）；开启后：日常交流与知识问答由大模型流式生成，口语化指令会由大模型做语义理解（NLU）兜底。</div>
+        <div class="preset-row">
+          <span>快捷入口模板：</span>
+          <button class="preset-btn" onclick="presetLlm('deepseek')">DeepSeek V4.1 Flash</button>
+          <button class="preset-btn" onclick="presetLlm('deepseek_pro')">DeepSeek V4 Pro</button>
+          <button class="preset-btn" onclick="presetLlm('openai')">OpenAI GPT-6.2 Sol</button>
+          <button class="preset-btn" onclick="presetLlm('kimi')">Kimi K3.1 Pro</button>
+          <button class="preset-btn" onclick="presetLlm('qwen')">通义千问 Qwen4-Max</button>
+          <button class="preset-btn" onclick="presetLlm('ollama')">本地 Ollama Qwen3.5（免 Key）</button>
+        </div>
+        <label class="f-label" for="cfgBaseUrl">接入入口（Base URL，OpenAI 兼容 /chat/completions 接口前缀）</label>
+        <input id="cfgBaseUrl" class="f-input" placeholder="例如 https://api.deepseek.com" autocomplete="off">
+        <label class="f-label" for="cfgApiKey">API Key（只发送到本机后端使用，保存在本地被 git 忽略的文件中）</label>
+        <div class="kw-row">
+          <input id="cfgApiKey" class="f-input" type="password" placeholder="输入 API Key；已保存则留空保持不变" autocomplete="new-password">
+          <button class="btn-line" type="button" onclick="toggleKeyVis()">显示/隐藏</button>
+        </div>
+        <div class="tip-line" id="keyStatusLine" style="margin-top:5px"></div>
+        <label class="f-label" for="cfgModel">模型名称（Model）</label>
+        <input id="cfgModel" class="f-input" placeholder="例如 deepseek-flash / kimi-k3.1-pro / gpt-6.2-sol" autocomplete="off">
+        <div class="btn-row">
+          <button class="btn-line" id="testLlmBtn" onclick="testLlmConnection()">⚡ 测试连接</button>
+          <button class="btn-std" id="saveLlmBtn" onclick="saveLlm(true)">保存并开启大模型</button>
+          <button class="btn-line" onclick="saveLlm(false)">仅保存接入信息</button>
+          <button class="btn-danger-line" onclick="clearSavedKey()" style="margin-left:auto">清除已存 Key</button>
+        </div>
+        <div class="test-out" id="llmTestOut"></div>
+      </div>
+
+      <div class="cfg-card" id="sec-search">
+        <div class="cfg-head">
+          <b>🌐 是否联网搜索</b>
+          <div class="cfg-row-sw">
+            <button id="mSearchSwitch" class="sw-btn big light-off" role="switch" aria-checked="false" onclick="toggleModalSearch()"><span class="knob"></span></button>
+            <span id="mSearchSwText">关闭中</span>
+          </div>
+        </div>
+        <div class="tip-line">开启后：1) 知识问答与政策咨询实时调用 Bing 网页检索并附原文链接；2) 行程看板修改出发日期或点击「刷新天气」时，若日期在未来 15 天内将调用 Open-Meteo 免费接口拉取实时天气预报（免 Key），超预报期仍展示 Meteostat 历史气候均值。</div>
+        <label class="f-label" for="cfgSearchTimeout">单次联网搜索超时时间（秒）</label>
+        <select id="cfgSearchTimeout" class="f-input" style="max-width:200px">
+          <option value="5">5 秒（最快回退）</option>
+          <option value="10" selected>10 秒（推荐）</option>
+          <option value="15">15 秒</option>
+          <option value="20">20 秒</option>
+        </select>
+        <div class="btn-row">
+          <button class="btn-line" id="testSearchBtn" onclick="testSearchConnection()">⚡ 测试联网检索</button>
+          <button class="btn-std" onclick="saveSearch()">保存联网设置</button>
+        </div>
+        <div class="test-out" id="searchTestOut"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="err-toast" id="toast"></div>
+
+<script>
+const urlSid = new URLSearchParams(location.search).get('sid');
+let sessionId = urlSid || localStorage.getItem('tp_assistant_sid') || ('sess_' + Math.random().toString(36).slice(2, 10));
+localStorage.setItem('tp_assistant_sid', sessionId);
+let currentPlan = null;
+let lastOrders = [];
+let busy = false;
+
+const QUICK = [
+  '退改签手续费怎么算？',
+  '从上海去成都玩3天，2人预算6000元，喜欢美食',
+  '推荐成都的旅游套餐',
+  '我要预订 PKG-1001',
+  '帮我开发票',
+];
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtMd(text) {
+  return String(text || '').split(/\n{2,}/).map(block => {
+    const html = esc(block)
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/\*([^*]+)\*/g, '$1')
+      .replace(/`(.+?)`/g, '<code>$1</code>')
+      .replace(/\n/g, '<br>');
+    return `<p>${html}</p>`;
+  }).join('');
+}
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.style.display = 'block';
+  setTimeout(() => { el.style.display = 'none'; }, 3600);
+}
+function addUserMsg(text) {
+  const row = document.createElement('div');
+  row.className = 'msg-row user';
+  row.innerHTML = `<div class="bubble-user">${esc(text)}</div>`;
+  document.getElementById('msgs').appendChild(row);
+  scrollBottom();
+}
+function renderBotHtml(data) {
+  const cls = {plan: 'i-plan', knowledge: 'i-knowledge', task: 'i-task', chitchat: 'i-chitchat'}[data.intent] || 'i-chitchat';
+  const label = data.intent_label || '助手回复';
+  let inner = `<div class="bubble-bot"><div class="tag-row"><span class="intent-tag ${cls}">${esc(label)}${data.task_label ? ' · ' + esc(data.task_label) : ''}</span><span class="meta-ms">${data.latency_ms != null ? Math.round(data.latency_ms) + ' ms' : ''}</span></div>`;
+  inner += fmtMd(data.text);
+
+  if (data.products && data.products.length) {
+    inner += '<div class="prod-grid">' + data.products.map(p => `
+      <div class="prod-card">
+        <div class="prod-top"><span class="prod-title">${esc(p.title)}</span><span class="prod-price">¥${Number(p.price).toLocaleString()}/人</span></div>
+        <div class="prod-meta">${esc(p.product_id || '')} · ${esc(p.city)} · ${p.days} 天 · ${esc(p.hotel_label)} · ${p.refundable ? '支持退改' : '不可退特价'}</div>
+        <div class="prod-hl">${(p.highlights || []).map(esc).join(' ｜ ')}</div>
+        <div class="prod-foot">
+          <span class="tip-line" style="font-size:11px">本地模拟下单，无真实扣款</span>
+          <button class="mini-b mb-book" onclick="sendText('我要预订 ${esc(p.product_id || 'PKG-1001')}')">预订此套餐</button>
+        </div>
+      </div>`).join('') + '</div>';
+  }
+  if (data.orders && data.orders.length && data.orders.length <= 4) {
+    inner += '<div class="order-mini">' + data.orders.map(o =>
+      `<div style="padding:2px 0"><b>${esc(o.order_id)}</b> · ${esc(o.status)} · ¥${Number(o.amount).toLocaleString()}（${esc(o.travel_date || '')} · ${esc(o.user_name || '')}）</div>`
+    ).join('') + '</div>';
+  }
+  if (data.paused_hint) {
+    inner += `<div class="hint-box">${esc(data.paused_hint)}</div>`;
+  }
+  if (data.sources && data.sources.length) {
+    inner += '<div class="src-list">' + data.sources.map(s => {
+      const link = s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">查看原文 ↗</a>` : '';
+      return `<div class="src-item">来源：${esc(s.title)} · ${esc(s.origin)}<span class="lic">${esc(s.license)}</span>${link}</div>`;
+    }).join('') + '</div>';
+  }
+  inner += '</div>';
+  return inner;
+}
+function addBotMsg(data) {
+  const row = document.createElement('div');
+  row.className = 'msg-row';
+  row.innerHTML = renderBotHtml(data);
+  document.getElementById('msgs').appendChild(row);
+  scrollBottom();
+  if (data.plan && data.plan.status === 'ok') {
+    currentPlan = data.plan;
+    renderBoard(currentPlan);
+  }
+}
+function scrollBottom() {
+  const m = document.getElementById('msgs');
+  m.scrollTop = m.scrollHeight;
+}
+function renderQuick() {
+  document.getElementById('quickRow').innerHTML = QUICK.map(q =>
+    `<button class="q-chip" onclick='sendText(${JSON.stringify(q).replace(/'/g, "&#39;")})'>${esc(q)}</button>`
+  ).join('');
+}
+async function postJSON(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+  return data;
+}
+
+async function sendText(text) {
+  if (busy || !text.trim()) return;
+  busy = true;
+  document.getElementById('sendBtn').disabled = true;
+  addUserMsg(text);
+  document.getElementById('chatInput').value = '';
+
+  const row = document.createElement('div');
+  row.className = 'msg-row';
+  row.innerHTML = '<div class="bubble-bot"><span class="meta-ms">思考中…</span></div>';
+  document.getElementById('msgs').appendChild(row);
+  scrollBottom();
+
+  let acc = '';
+  let finalData = null;
+  try {
+    const resp = await fetch('/api/chat/stream', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({session_id: sessionId, text}),
+    });
+    if (!resp.ok || !resp.body) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err.detail || ('HTTP ' + resp.status));
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buf = '';
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, {stream: true});
+      const blocks = buf.split('\n\n');
+      buf = blocks.pop() || '';
+      for (const b of blocks) {
+        const line = b.split('\n').find(l => l.startsWith('data:'));
+        if (!line) continue;
+        const ev = JSON.parse(line.slice(5).trim());
+        if (ev.type === 'delta') {
+          acc += ev.text || '';
+          row.innerHTML = `<div class="bubble-bot"><div class="tag-row"><span class="intent-tag i-chitchat">正在回复</span><span class="meta-ms">流式输出</span></div>${fmtMd(acc)}<span class="cursor-blink">▌</span></div>`;
+          scrollBottom();
+        } else if (ev.type === 'final') {
+          finalData = ev.data;
+        } else if (ev.type === 'error') {
+          throw new Error(ev.message || '生成失败');
+        }
+      }
+    }
+    if (finalData) {
+      row.innerHTML = renderBotHtml(finalData);
+      if (finalData.plan && finalData.plan.status === 'ok') {
+        currentPlan = finalData.plan;
+        renderBoard(currentPlan);
+      }
+      updateBoardStatus(finalData);
+      refreshDemoOrdersOnly();
+      loadSessions();
+    } else {
+      row.innerHTML = renderBotHtml({intent: 'chitchat', intent_label: '助手', text: acc || '（本次未返回内容，请重试）'});
+    }
+  } catch (e) {
+    row.innerHTML = renderBotHtml({intent: 'chitchat', intent_label: '连接提示', text: '请求出错：' + e.message});
+  } finally {
+    scrollBottom();
+    busy = false;
+    document.getElementById('sendBtn').disabled = false;
+    document.getElementById('chatInput').focus();
+  }
+}
+function sendCurrent() {
+  const el = document.getElementById('chatInput');
+  sendText(el.value);
+}
+
+function setSession(id) {
+  sessionId = id;
+  localStorage.setItem('tp_assistant_sid', id);
+}
+async function newSession() {
+  if (busy) return;
+  setSession('sess_' + Math.random().toString(36).slice(2, 10));
+  currentPlan = null;
+  document.getElementById('msgs').innerHTML = '';
+  addBotMsg({intent: 'chitchat', intent_label: '日常交流', text: '新会话已开始（之前的会话保留在左侧「历史会话」栏中，可随时点回）。\n\n想体验什么？可以直接点快捷问题，或对我说“帮我查订单”“我要预订 PKG-1001”“帮我开发票”“从上海去成都玩3天”。'});
+  updateBoardStatus({active_task: null, paused_tasks: []});
+  await renderWelcomeBoard();
+  await loadSessions();
+}
+
+async function loadSessions() {
+  try {
+    const r = await fetch('/api/sessions');
+    const d = await r.json();
+    const list = d.sessions || [];
+    const el = document.getElementById('sessionList');
+    if (!list.length) {
+      el.innerHTML = '<div class="hist-empty">发送第一条消息后<br>会话会自动出现在这里</div>';
+      return;
+    }
+    el.innerHTML = list.map(s => {
+      const ts = (s.updated_at || '').slice(5, 16).replace('T', ' ');
+      const sidEsc = esc(s.session_id);
+      return `<div class="hist-item ${s.session_id === sessionId ? 'active' : ''}" onclick="switchSession('${sidEsc}')" title="${esc(s.title)}">
+        <div class="h-t">${esc(s.title)}</div>
+        <div class="h-m">${esc(ts)} · ${s.message_count} 条</div>
+        <button class="h-del" title="删除此历史会话" onclick="deleteSessionItem(event, '${sidEsc}')">×</button>
+      </div>`;
+    }).join('');
+  } catch (e) {}
+}
+
+function renderHistoryDetail(d) {
+  const box = document.getElementById('msgs');
+  box.innerHTML = '';
+  for (const m of (d.history || [])) {
+    if (m.role === 'user') {
+      addUserMsg(m.text);
+    } else {
+      addBotMsg({
+        intent: m.intent || 'chitchat',
+        intent_label: m.intent_label || '助手回复',
+        task_label: m.task_label || '',
+        text: m.text,
+        latency_ms: m.latency_ms,
+        sources: m.sources || [],
+        products: m.products || [],
+        orders: m.orders || [],
+      });
+    }
+  }
+  currentPlan = d.plan || null;
+  if (currentPlan && currentPlan.status === 'ok') {
+    renderBoard(currentPlan);
+  } else {
+    renderWelcomeBoard();
+  }
+  updateBoardStatus({active_task: d.active_task, paused_tasks: d.paused_tasks || []});
+}
+
+async function switchSession(id) {
+  if (busy || id === sessionId) return;
+  try {
+    const r = await fetch('/api/sessions/' + encodeURIComponent(id));
+    if (!r.ok) { await loadSessions(); return; }
+    const d = await r.json();
+    setSession(id);
+    renderHistoryDetail(d);
+    loadSessions();
+  } catch (e) { showToast(e.message); }
+}
+
+async function deleteSessionItem(event, id) {
+  event.stopPropagation();
+  try {
+    await fetch('/api/sessions/' + encodeURIComponent(id), {method: 'DELETE'});
+    if (id === sessionId) {
+      await newSession();
+    } else {
+      await loadSessions();
+    }
+  } catch (e) { showToast(e.message); }
+}
+
+async function tryRestoreInitialSession() {
+  try {
+    const r = await fetch('/api/sessions/' + encodeURIComponent(sessionId));
+    if (r.ok) {
+      const d = await r.json();
+      if ((d.history || []).length) {
+        renderHistoryDetail(d);
+        return true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+function updateBoardStatus(data) {
+  let s = data.active_task ? `办理中：${data.active_task}` : '无进行中的业务任务';
+  if (data.paused_tasks && data.paused_tasks.length) s += ` ｜ 暂存：${data.paused_tasks.join('、')}`;
+  document.getElementById('boardStatus').textContent = s;
+}
+
+async function lockSpot(di, si, lock) {
+  if (!currentPlan || busy) return;
+  const it = currentPlan.days[di].items.filter(x => x.type === 'spot')[si];
+  if (!it) return;
+  try {
+    const data = await postJSON('/api/plan/lock', {session_id: sessionId, day_number: currentPlan.days[di].day, spot_name: it.name, lock});
+    currentPlan = data.plan; renderBoard(currentPlan);
+    addBotMsg({intent: 'plan', intent_label: '行程规划', text: data.text});
+  } catch (e) { showToast(e.message); }
+}
+async function replaceSpot(di, si) {
+  if (!currentPlan || busy) return;
+  const it = currentPlan.days[di].items.filter(x => x.type === 'spot')[si];
+  if (!it) return;
+  try {
+    const data = await postJSON('/api/plan/replace', {session_id: sessionId, day_number: currentPlan.days[di].day, spot_name: it.name});
+    currentPlan = data.plan; renderBoard(currentPlan);
+    addBotMsg({intent: 'plan', intent_label: '行程规划', text: data.text});
+  } catch (e) { showToast(e.message); }
+}
+async function changePlanDate(val) {
+  if (!currentPlan || !val || busy) return;
+  busy = true;
+  document.getElementById('boardStatus').textContent = '正在按新日期重排行程与天气…';
+  try {
+    const data = await postJSON('/api/plan/date', {session_id: sessionId, start_date: val});
+    currentPlan = data.plan; renderBoard(currentPlan);
+    addBotMsg({intent: 'plan', intent_label: '行程规划', text: data.text});
+  } catch (e) {
+    showToast(e.message);
+    updateBoardStatus({active_task: null, paused_tasks: []});
+  } finally { busy = false; }
+}
+async function refreshWeather() {
+  if (!currentPlan || busy) return;
+  busy = true;
+  document.getElementById('boardStatus').textContent = '正在刷新天气…';
+  try {
+    const data = await postJSON('/api/plan/weather', {session_id: sessionId});
+    currentPlan = data.plan; renderBoard(currentPlan);
+    addBotMsg({intent: 'plan', intent_label: '天气刷新', text: data.text});
+  } catch (e) { showToast(e.message); } finally { busy = false; }
+}
+async function rainySwap() {
+  if (!currentPlan || busy) return;
+  busy = true;
+  document.getElementById('boardStatus').textContent = '正在执行雨天换室内调整…';
+  try {
+    const data = await postJSON('/api/plan/rainy', {session_id: sessionId, day_number: null});
+    if (data.swapped && data.swapped.length) {
+      currentPlan = data.plan; renderBoard(currentPlan);
+    }
+    addBotMsg({intent: 'plan', intent_label: '雨天调整', text: data.text});
+    document.getElementById('boardStatus').textContent = '雨天调整完成';
+  } catch (e) { showToast(e.message); } finally { busy = false; }
+}
+async function exportPlan(fmt) {
+  if (!currentPlan) return;
+  if (fmt === 'ics' && !(currentPlan.request && currentPlan.request.start_date)) {
+    showToast('请先在看板上方选择「出发日期」，再导出日历 .ics');
+    return;
+  }
+  try {
+    const r = await fetch('/api/plan/export?session_id=' + encodeURIComponent(sessionId) + '&fmt=' + fmt);
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || ('HTTP ' + r.status));
+    }
+    const blob = await r.blob();
+    const cd = r.headers.get('Content-Disposition') || '';
+    let fname = fmt === 'ics' ? 'itinerary.ics' : 'itinerary.md';
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+    if (m) fname = decodeURIComponent(m[1]);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fname;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast('已导出：' + fname);
+  } catch (e) { showToast(e.message); }
+}
+
+function weatherBasisLabel(plan) {
+  const basis = (plan.weather && plan.weather.basis) || 'climate_normal';
+  if (basis === 'forecast') return 'Open-Meteo 实时天气预报';
+  if (basis === 'mixed') return '实时预报 + 历史气候均值混合';
+  return '历史同期气候均值（非实时预报）';
+}
+
+function renderRouteSchematic(plan) {
+  const pts = [];
+  (plan.days || []).forEach(d => {
+    (d.items || []).filter(it => it.type === 'spot').forEach(it => {
+      if (typeof it.lat === 'number' && typeof it.lng === 'number') {
+        pts.push({name: it.name, day: d.day, lat: it.lat, lng: it.lng, indoor: !!it.indoor});
+      }
+    });
+  });
+  if (pts.length < 2) return '';
+  const cLat = pts.reduce((s, p) => s + p.lat, 0) / pts.length;
+  const cLng = pts.reduce((s, p) => s + p.lng, 0) / pts.length;
+  const kx = 111.32 * Math.cos(cLat * Math.PI / 180);
+  const ky = 110.95;
+  pts.forEach(p => { p.xk = (p.lng - cLng) * kx; p.yk = -(p.lat - cLat) * ky; });
+  const minX = Math.min(...pts.map(p => p.xk)), maxX = Math.max(...pts.map(p => p.xk));
+  const minY = Math.min(...pts.map(p => p.yk)), maxY = Math.max(...pts.map(p => p.yk));
+  const spanX = Math.max(maxX - minX, 3), spanY = Math.max(maxY - minY, 3);
+  const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+  const W = 640, H = 250, padX = 76, padY = 36;
+  const sc = Math.min((W - padX * 2) / spanX, (H - padY * 2) / spanY);
+  pts.forEach(p => { p.px = W / 2 + (p.xk - midX) * sc; p.py = H / 2 + (p.yk - midY) * sc; });
+
+  const palette = ['#4f46e5', '#0f766e', '#ea580c', '#db2777', '#0891b2', '#65a30d', '#9333ea', '#b45309'];
+  const daysSet = [...new Set(pts.map(p => p.day))].sort((a, b) => a - b);
+  let lines = '';
+  daysSet.forEach(dy => {
+    const dp = pts.filter(p => p.day === dy);
+    const col = palette[(dy - 1) % palette.length];
+    if (dp.length >= 2) {
+      lines += `<polyline points="${dp.map(p => p.px.toFixed(1) + ',' + p.py.toFixed(1)).join(' ')}" fill="none" stroke="${col}" stroke-width="2" stroke-opacity="0.75" stroke-dasharray="4 2"/>`;
+    }
+  });
+  let grid = '';
+  for (let gx = 40; gx < W - 30; gx += 50) grid += `<line x1="${gx}" y1="18" x2="${gx}" y2="${H - 26}" stroke="#eef2f7" stroke-width="1"/>`;
+  for (let gy = 30; gy < H - 26; gy += 50) grid += `<line x1="40" y1="${gy}" x2="${W - 40}" y2="${gy}" stroke="#eef2f7" stroke-width="1"/>`;
+
+  let nodes = '';
+  pts.forEach((p, idx) => {
+    const col = palette[(p.day - 1) % palette.length];
+    const lx = p.px > W - 130 ? p.px - 12 : p.px + 12;
+    const anchor = p.px > W - 130 ? 'end' : 'start';
+    const ly = p.py + (idx % 2 === 0 ? -10 : 16);
+    nodes += `<g>
+      <circle cx="${p.px.toFixed(1)}" cy="${p.py.toFixed(1)}" r="9.5" fill="${col}" fill-opacity="0.92" stroke="#fff" stroke-width="2"/>
+      <text x="${p.px.toFixed(1)}" y="${(p.py + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${idx + 1}</text>
+      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="11" font-weight="600" fill="#334155" style="paint-order:stroke;stroke:#fbfcfe;stroke-width:3px">${esc(p.name)}</text>
+    </g>`;
+  });
+  const legend = daysSet.map(dy => {
+    const col = palette[(dy - 1) % palette.length];
+    return `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="width:9px;height:9px;border-radius:50%;background:${col};display:inline-block"></i>第${dy}天</span>`;
+  }).join('');
+
+  return `<div class="schem-box">
+    <h3>点位相对位置与每日动线示意图</h3>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:260px;display:block;background:#fff;border-radius:8px;border:1px solid #f1f5f9">
+      ${grid}${lines}${nodes}
+    </svg>
+    <div class="tip-line" style="margin-top:5px">${legend}</div>
+    <div class="tip-line" style="font-size:11px;margin-top:3px">说明：本图为纯几何相对位置投影示意（非地图，不加载第三方底图、不绘制国界与行政区划边界），坐标来自开放 Wikidata 数据集（CC0，GCJ-02）；顺序圆点 1→2→3… 对应行程游览顺序。</div>
+  </div>`;
+}
+
+function renderBoard(plan) {
+  const bd = plan.budget_detail || {};
+  const sum = plan.summary || {};
+  const req = plan.request || {};
+  const wxAll = plan.weather || {};
+  const lockedSet = new Set(req.locked_spots || []);
+  const swapTo = plan.last_edit && plan.last_edit.type === 'replace_spot' ? plan.last_edit.to : null;
+  const daysHtml = plan.days.map((d, di) => {
+    const w = d.weather || {};
+    const temp = (w.temp_min != null && w.temp_max != null) ? `参考 ${w.temp_min.toFixed(0)}–${w.temp_max.toFixed(0)}°C` : (w.weather_text || '');
+    const pop = (w.pop_max != null) ? ` · 降水概率约 ${Math.round(w.pop_max)}%` : '';
+    const spots = d.items.filter(x => x.type === 'spot').map((it, si) => {
+      const lk = lockedSet.has(it.name);
+      return `<div class="spot-it">
+        <div class="sp-t">${esc(it.start)} – ${esc(it.end)}</div>
+        <div class="sp-n">${esc(it.name)}${it.name === swapTo ? '<span class="badge-mini">刚换入</span>' : ''}${it.indoor ? '<span class="badge-mini" style="background:#f1f5f9;color:#475569">室内</span>' : ''}</div>
+        <div class="sp-m">${it.duration_min} 分钟 · ${it.ticket_estimate ? '门票约 ¥' + it.ticket_estimate : '免费参考'}${it.area ? ' · ' + esc(it.area) : ''}</div>
+        <div class="sp-b">
+          <button class="mini-b mb-lock ${lk ? 'on' : ''}" onclick="lockSpot(${di},${si},${lk ? false : true})">${lk ? '解锁' : '锁定'}</button>
+          <button class="mini-b mb-swap" ${lk ? 'disabled title="已锁定需先解锁"' : ''} onclick="replaceSpot(${di},${si})">换一个</button>
+        </div>
+      </div>`;
+    }).join('');
+    return `<div class="day-box">
+      <div class="day-hd"><div class="d1">DAY ${d.day} · ${esc(d.date || '日期待定')}</div><div class="d2">${esc(d.theme || d.title || '')}</div><div class="d3">${temp}${pop} · ${esc(d.finish_time || '')} 结束</div></div>
+      ${d.weather_tip ? `<div class="day-tip">🌤 ${esc(d.weather_tip)}</div>` : ''}
+      <div class="spots-list">${spots}</div>
+    </div>`;
+  }).join('');
+  document.getElementById('board').innerHTML = `
+    <div class="board-toolbar">
+      <label>出发日期 <input type="date" class="date-input" value="${esc(req.start_date || '')}" onchange="changePlanDate(this.value)"></label>
+      <button class="btn-board" onclick="refreshWeather()" title="联网开关开启且日期在15天内时拉取实时预报">🌤 刷新天气</button>
+      <button class="btn-board" onclick="rainySwap()" title="把未锁定的户外景点替换为同城室内点位">🌧 雨天换室内</button>
+      <button class="btn-board primary" onclick="exportPlan('md')">⬇ 导出 Markdown</button>
+      <button class="btn-board primary" onclick="exportPlan('ics')" title="导出标准 iCalendar 日历文件，可先设出发日期">📅 导出 .ics 日历</button>
+    </div>
+    <div class="wx-strip">
+      <b>天气依据：${weatherBasisLabel(plan)}</b><br>
+      ${esc(wxAll.summary_text || '未指定出发日期时按历史气候均值展示。')}<br>
+      <span>穿衣：${esc(wxAll.clothing_overview || '')} ｜ 雨具：${esc(wxAll.umbrella_overview || '')}</span>
+    </div>
+    <div class="budget-banner">
+      <div><div class="t">${esc(sum.title || '当前行程')}</div><div class="s">预算 ¥${Number(req.budget || sum.budget || 0).toLocaleString()} · 锁定 ${(req.locked_spots || []).length} 个点位</div></div>
+      <div class="budget-num">¥${Number(bd.total || 0).toLocaleString()}<small>估算总花费</small></div>
+    </div>
+    ${renderRouteSchematic(plan)}
+    <div class="days-wrap">${daysHtml}</div>`;
+}
+
+function orderStatusBadge(st) {
+  const color = st === '待出行' ? '#0f766e' : st === '已完成' ? '#475569' : '#c2410c';
+  return `<b style="color:${color}">${esc(st)}</b>`;
+}
+async function refreshDemoOrdersOnly() {
+  try {
+    const r = await fetch('/api/bootstrap');
+    const d = await r.json();
+    lastOrders = d.orders || [];
+  } catch (e) {}
+}
+async function renderWelcomeBoard() {
+  await refreshDemoOrdersOnly();
+  const rows = lastOrders.map(o => `<tr>
+    <td><b>${esc(o.order_id)}</b></td><td>${esc(o.city)}</td><td>${o.travel_date}</td><td>¥${Number(o.amount).toLocaleString()}</td><td>${orderStatusBadge(o.status)}</td>
+    <td><button class="mini-b mb-lock" onclick="sendText('查一下订单 ${esc(o.order_id)}')">查订单</button> <button class="mini-b mb-swap" onclick="sendText('我要退款 ${esc(o.order_id)}')">退款</button></td>
+  </tr>`).join('');
+  document.getElementById('board').innerHTML = `
+    <div class="panel-box">
+      <h3>欢迎使用完整对话版 TravelPilot</h3>
+      <div class="tip-line">本页由独立重写的 <b>travel_assistant</b> 原创引擎驱动（MIT），支持流式回复、历史会话、自然语言理解兜底、套餐下单→查单→退款闭环，以及发票申请、修改出行人等任务流。</div>
+      <div style="margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+        <div class="panel-box" style="margin:0;background:#fff"><b>1. 流式输出与历史会话</b><div class="tip-line" style="margin-top:5px">回复逐字生成，左侧栏自动记录会话标题；点历史项可完整恢复对话气泡与行程看板，刷新页面不丢当前会话。</div></div>
+        <div class="panel-box" style="margin:0;background:#fff"><b>2. 业务办理闭环</b><div class="tip-line" style="margin-top:5px">套餐下单生成新订单 → 查订单 → 开发票 / 改出行人 / 退款；支持多任务打断压栈、回复「继续」恢复。</div></div>
+        <div class="panel-box" style="margin:0;background:#fff"><b>3. 大模型语义兜底</b><div class="tip-line" style="margin-top:5px">开启顶部「大模型」开关后，「把那笔钱给我退回来吧」「我想把出发人换掉」等口语化表达也能被大模型准确识别为对应业务。</div></div>
+        <div class="panel-box" style="margin:0;background:#fff"><b>4. 行程天气与导出</b><div class="tip-line" style="margin-top:5px">生成行程后可改出发日期、刷新天气、一键雨天换室内，并导出 Markdown 行程单或 .ics 日历文件（需先设日期）。</div></div>
+      </div>
+    </div>
+    <div class="panel-box">
+      <h3>演示订单速查（点击右侧按钮直接测试对应流程）</h3>
+      <table class="kv-table"><thead><tr><th>订单号</th><th>城市</th><th>出行日期</th><th>金额</th><th>当前状态</th><th>快捷操作</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="tip-line" style="margin-top:8px">提示：下单、退款、发票与改出行人均只写入本地 SQLite 演示数据库（assistant_local.db，已 gitignore），不涉及真实资金或个人信息。</div>
+    </div>`;
+}
+
+document.getElementById('chatInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendCurrent();
+});
+
+(async function init() {
+  renderQuick();
+  await refreshSettingsUI();
+  await loadSessions();
+  const restored = await tryRestoreInitialSession();
+  if (!restored) {
+    await renderWelcomeBoard();
+    addBotMsg({
+      intent: 'chitchat',
+      intent_label: '日常交流',
+      text: '你好！我是重新编写的 TravelPilot 旅途小助手。\n\n新增功能已全部就位：**流式回复 + 历史会话栏**、**套餐下单→查单→发票/改人/退款闭环**、**大模型口语语义兜底**、**看板改出发日期/雨天换室内/导出 Markdown 和日历**。左侧历史栏可切换和找回过往会话。'
+    });
+  }
+  if (new URLSearchParams(location.search).get('open_settings') === '1') {
+    openSettings('llm');
+  }
+  if (new URLSearchParams(location.search).get('autodemo') === '1') {
+    await sendText('从上海去成都玩3天，2人预算6000元，喜欢美食和历史文化，节奏轻松');
+  }
+})();
+
+let settingsState = null;
+const LLM_PRESETS = {
+  deepseek: {base: 'https://api.deepseek.com', model: 'deepseek-flash'},
+  deepseek_pro: {base: 'https://api.deepseek.com', model: 'deepseek-v4-pro'},
+  openai: {base: 'https://api.openai.com/v1', model: 'gpt-6.2-sol'},
+  kimi: {base: 'https://api.moonshot.cn/v1', model: 'kimi-k3.1-pro'},
+  qwen: {base: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen4-max'},
+  ollama: {base: 'http://127.0.0.1:11434/v1', model: 'qwen3.5'},
+};
+
+function setSw(el, on) {
+  el.classList.toggle('on', !!on);
+  el.setAttribute('aria-checked', on ? 'true' : 'false');
+}
+function modePillText(s) {
+  const llmPart = s.llm_ready ? '大模型已启用' : (s.llm_enabled ? 'LLM缺Key未就绪' : '离线规则模式');
+  const sPart = s.search_enabled ? ' · 联网搜索开' : '';
+  return llmPart + sPart;
+}
+function applySettingsUI(s) {
+  settingsState = s;
+  setSw(document.getElementById('llmSwitch'), s.llm_enabled);
+  setSw(document.getElementById('searchSwitch'), s.search_enabled);
+  setSw(document.getElementById('mLlmSwitch'), s.llm_enabled);
+  setSw(document.getElementById('mSearchSwitch'), s.search_enabled);
+  document.getElementById('mLlmSwText').textContent = s.llm_enabled ? (s.llm_ready ? '已开启（生效中）' : '已开启但缺 Key 未就绪') : '关闭中（离线规则）';
+  document.getElementById('mSearchSwText').textContent = s.search_enabled ? '已开启联网检索' : '关闭中';
+  document.getElementById('modePill').textContent = modePillText(s);
+  document.getElementById('keyStatusLine').textContent = s.has_api_key
+    ? `当前已保存 Key：${s.api_key_masked}（输入框留空则保持不变）`
+    : '当前尚未保存 API Key（若使用本地 Ollama 等免 Key 入口可留空）';
+  document.getElementById('cfgApiKey').placeholder = s.has_api_key
+    ? `已保存 ${s.api_key_masked}，留空则不修改`
+    : '输入 API Key（本地免 Key 入口可留空）';
+}
+async function refreshSettingsUI() {
+  try {
+    const r = await fetch('/api/settings');
+    const s = await r.json();
+    applySettingsUI(s);
+  } catch (e) {}
+}
+function notifyModeChange(text) {
+  addBotMsg({intent: 'chitchat', intent_label: '模式切换', text});
+}
+async function postSettings(body, notice) {
+  const s = await postJSON('/api/settings', body);
+  applySettingsUI(s);
+  if (notice) notifyModeChange(notice);
+  return s;
+}
+async function quickToggleLlm() {
+  if (!settingsState) return;
+  const target = !settingsState.llm_enabled;
+  if (target && !(settingsState.has_api_key || settingsState.is_local_endpoint)) {
+    openSettings('llm');
+    showToast('首次开启大模型请先填写接入入口和 API Key（或选本地 Ollama）');
+    return;
+  }
+  try {
+    await postSettings(
+      {llm_enabled: target},
+      target ? `已切换为 **大模型模式**（${settingsState.model}）。日常交流与知识问答流式生成，口语化指令支持语义理解兜底。` : '已切换回 **离线规则模式**，不再调用外部大模型。'
+    );
+    showToast(target ? '大模型已开启' : '已切回离线模式');
+  } catch (e) { showToast(e.message); }
+}
+async function quickToggleSearch() {
+  if (!settingsState) return;
+  const target = !settingsState.search_enabled;
+  try {
+    await postSettings(
+      {search_enabled: target},
+      target ? '已开启 **联网搜索**：政策与攻略问答实时检索网页，行程看板选择 15 天内日期时会拉取 Open-Meteo 实时天气预报。' : '已关闭 **联网搜索**，知识问答与天气仅使用本地开放数据集与历史气候均值。'
+    );
+    showToast(target ? '联网搜索已开启' : '联网搜索已关闭');
+  } catch (e) { showToast(e.message); }
+}
+function openSettings(tab) {
+  refreshSettingsUI().then(() => {
+    if (settingsState) {
+      document.getElementById('cfgBaseUrl').value = settingsState.base_url;
+      document.getElementById('cfgModel').value = settingsState.model;
+      document.getElementById('cfgSearchTimeout').value = String(settingsState.search_timeout || 10);
+      applySettingsUI(settingsState);
+    }
+    document.getElementById('settingsModal').style.display = 'flex';
+    if (tab === 'search') {
+      setTimeout(() => document.getElementById('sec-search').scrollIntoView({behavior: 'smooth', block: 'start'}), 60);
+    }
+  });
+}
+function closeSettings() {
+  document.getElementById('settingsModal').style.display = 'none';
+  document.getElementById('cfgApiKey').value = '';
+}
+function toggleKeyVis() {
+  const el = document.getElementById('cfgApiKey');
+  el.type = el.type === 'password' ? 'text' : 'password';
+}
+function presetLlm(name) {
+  const p = LLM_PRESETS[name];
+  if (!p) return;
+  document.getElementById('cfgBaseUrl').value = p.base;
+  document.getElementById('cfgModel').value = p.model;
+  document.getElementById('cfgApiKey').value = '';
+  document.getElementById('cfgApiKey').focus();
+  if (name === 'ollama') {
+    showToast('已填入本地 Ollama 入口（免 Key），请确认本机 Ollama 已启动对应模型');
+  }
+}
+async function toggleModalLlm() {
+  if (!settingsState) return;
+  if (!settingsState.llm_enabled) {
+    await saveLlm(true);
+  } else {
+    try {
+      await postSettings({llm_enabled: false}, '已关闭大模型开关，切回离线规则模式。');
+      showToast('大模型已关闭');
+    } catch (e) { showToast(e.message); }
+  }
+}
+async function toggleModalSearch() {
+  await quickToggleSearch();
+}
+async function saveLlm(enableFlag) {
+  const base = document.getElementById('cfgBaseUrl').value.trim();
+  const model = document.getElementById('cfgModel').value.trim();
+  const key = document.getElementById('cfgApiKey').value.trim();
+  if (!base) { showToast('请填写接入入口 Base URL'); return; }
+  if (!model) { showToast('请填写模型名称'); return; }
+  const local = base.includes('127.0.0.1') || base.includes('localhost');
+  if (enableFlag && !key && !(settingsState && settingsState.has_api_key) && !local) {
+    showToast('未填写 API Key：请先输入 Key，或选择免 Key 的本地入口');
+    return;
+  }
+  const payload = {base_url: base, model, api_key: key || null, llm_enabled: enableFlag};
+  const btn = document.getElementById('saveLlmBtn');
+  btn.disabled = true;
+  try {
+    await postSettings(
+      payload,
+      enableFlag ? `大模型配置已保存并开启：接入 ${base}，模型 **${model}**。` : `大模型接入信息已保存（开关当前为${enableFlag ? '开启' : '关闭'}状态）。`
+    );
+    document.getElementById('cfgApiKey').value = '';
+    showToast(enableFlag ? '已保存并开启大模型' : '接入信息已保存');
+  } catch (e) { showToast(e.message); } finally { btn.disabled = false; }
+}
+async function clearSavedKey() {
+  try {
+    await postSettings({clear_api_key: true, llm_enabled: false}, '已清除本地保存的 API Key，并关闭大模型开关（回到离线模式）。');
+    showToast('已清除 Key 并关闭大模型');
+  } catch (e) { showToast(e.message); }
+}
+function showTestOut(id, state, htmlContent) {
+  const el = document.getElementById(id);
+  el.className = 'test-out ' + state;
+  el.innerHTML = htmlContent;
+}
+async function testLlmConnection() {
+  const btn = document.getElementById('testLlmBtn');
+  btn.disabled = true;
+  showTestOut('llmTestOut', 'info', '正在向目标接口发起测试请求（最长等待 40 秒，思考型模型可能需 10–30 秒）…');
+  try {
+    const r = await postJSON('/api/settings/test-llm', {
+      base_url: document.getElementById('cfgBaseUrl').value.trim() || undefined,
+      model: document.getElementById('cfgModel').value.trim() || undefined,
+      api_key: document.getElementById('cfgApiKey').value.trim() || undefined,
+    });
+    showTestOut('llmTestOut', r.ok ? 'ok' : 'bad', esc(r.message));
+  } catch (e) {
+    showTestOut('llmTestOut', 'bad', esc(e.message));
+  } finally { btn.disabled = false; }
+}
+async function testSearchConnection() {
+  const btn = document.getElementById('testSearchBtn');
+  btn.disabled = true;
+  showTestOut('searchTestOut', 'info', '正在实时检索 Bing 网页（测试词：成都旅游攻略）…');
+  try {
+    const r = await postJSON('/api/settings/test-search', {});
+    let detail = esc(r.message);
+    if (r.titles && r.titles.length) {
+      detail += '<br>' + r.titles.map(t => '· ' + esc(t)).join('<br>');
+    }
+    showTestOut('searchTestOut', r.ok ? 'ok' : 'bad', detail);
+  } catch (e) {
+    showTestOut('searchTestOut', 'bad', esc(e.message));
+  } finally { btn.disabled = false; }
+}
+async function saveSearch() {
+  const t = parseFloat(document.getElementById('cfgSearchTimeout').value || '10');
+  try {
+    await postSettings({search_timeout: t}, `联网搜索超时已设为 ${t} 秒（联网开关当前：${settingsState && settingsState.search_enabled ? '开启' : '关闭'}）。`);
+    showToast('联网设置已保存');
+  } catch (e) { showToast(e.message); }
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeSettings();
+});
+</script>
+</body>
+</html>

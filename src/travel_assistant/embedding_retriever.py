@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
     import numpy as np
@@ -72,4 +72,4 @@ def get_encoder() -> LocalEmbeddingEncoder:
     return _ENCODER
 
 
-EmbedFn = Callable[[list[str]], np.ndarray]
+EmbedFn = Callable[[list[str]], Any]

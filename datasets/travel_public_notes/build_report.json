@@ -1,0 +1,88 @@
+{
+  "dataset": "travel_public_notes",
+  "version": "1.0.0",
+  "total_records": 1514,
+  "by_source_type": {
+    "wikivoyage": 1473,
+    "official_notice": 14,
+    "news_rss_meta": 27
+  },
+  "wikivoyage": {
+    "pages_matched": 1427,
+    "chunks": 1473
+  },
+  "official_notices": {
+    "by_source": {
+      "北京市文化和旅游局": {
+        "list_candidates": 2,
+        "count": 1,
+        "errors": []
+      },
+      "四川省文化和旅游厅": {
+        "list_candidates": 3,
+        "count": 2,
+        "errors": []
+      },
+      "重庆市文化和旅游发展委员会": {
+        "list_candidates": 2,
+        "count": 1,
+        "errors": []
+      },
+      "广州市文化广电旅游局": {
+        "list_candidates": 11,
+        "count": 4,
+        "errors": [
+          "广州市文化广电旅游局.资讯频道: HTTPStatusError"
+        ]
+      }
+    },
+    "count": 14,
+    "llm_used": false
+  },
+  "news_metadata": {
+    "中新网生活 RSS": {
+      "kept": 0,
+      "skipped_old_or_irrelevant": 13
+    },
+    "中新网文化 RSS": {
+      "kept": 3,
+      "skipped_old_or_irrelevant": 27
+    },
+    "中新网社会 RSS": {
+      "kept": 2,
+      "skipped_old_or_irrelevant": 28
+    },
+    "中新网国内 RSS": {
+      "kept": 0,
+      "skipped_old_or_irrelevant": 30
+    },
+    "中新网即时新闻 RSS": {
+      "kept": 1,
+      "skipped_old_or_irrelevant": 29
+    },
+    "人民网旅游频道 RSS": {
+      "kept": 0,
+      "skipped_old_or_irrelevant": 100
+    },
+    "人民网文化频道 RSS": {
+      "kept": 0,
+      "skipped_old_or_irrelevant": 100
+    },
+    "xinhua_travel_links": 22,
+    "gdelt": "ConnectTimeout_skipped",
+    "count": 28,
+    "final_indexed_count": 27
+  },
+  "sha256": "e242686ebac5a84e1defe882b970c9c8496c90ff0d22b122910cd0db07b6381c",
+  "licenses": [
+    "Wikivoyage 内容 CC BY-SA 4.0（独立目录 datasets/travel_public_notes/ 与独立检索引擎，不混入 CC0 城市数据集）",
+    "政府公开公告（注明来源与原文链接）",
+    "新闻 RSS 仅标题、时间与链接元数据（正文版权归原媒体，未入库）"
+  ],
+  "unreachable_disclosed": [
+    "data.sh.gov.cn HTTP 412 反爬拦截，未绕过，改用可达官方来源与地图按需检索补齐",
+    "chengdu.gov.cn HTTP 412 反爬拦截，未绕过",
+    "mct.gov.cn TLS 自签名证书校验失败，未关闭证书校验，未抓取",
+    "部分省级文旅站点 502/503，已在构建报告中如实披露并跳过"
+  ]
+}

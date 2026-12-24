@@ -1,0 +1,52 @@
+TravelPilot Open Datasets — Licensing Notice
+=============================================
+
+This repository is a collection of independent datasets and does NOT apply a
+single license to all files. Each directory / record is made available under the
+license stated in its DATASET_CARD.md (or per-record `license` field) and the
+original upstream license. Nothing in this repository overrides upstream terms.
+
+Per-component terms:
+
+1. datasets/travel_weather/seasonal_tips.jsonl
+   - Original curated tips released under CC0 1.0 Universal.
+   - https://creativecommons.org/publicdomain/zero/1.0/
+
+2. datasets/travel_cities/
+   - Wikidata-derived facts and labels: CC0 1.0 Universal.
+     https://creativecommons.org/publicdomain/zero/1.0/
+   - Offline curated catalog subset (match_method="curated_local_catalog"): CC0 1.0.
+   - Administrative division names/codes derived from modood/Administrative-divisions-of-China:
+     WTFPL (underlying codes originate from public PRC statistical division data).
+     https://github.com/modood/Administrative-divisions-of-China
+   - Simplified Chinese labels converted with OpenCC dictionaries: Apache License 2.0.
+     https://www.apache.org/licenses/LICENSE-2.0
+   - Monthly climate climatologies derived from Meteostat: CC BY 4.0 (attribution to
+     Meteostat and original data providers such as NOAA, DWD, MET Norway, GHCN).
+     https://creativecommons.org/licenses/by/4.0/  https://meteostat.net/
+
+3. datasets/travel_public_notes/
+   - Wikivoyage text chunks (`source_type = "wikivoyage"`): CC BY-SA 4.0
+     (copyright of Wikivoyage contributors; per-record attribution and license URL
+     are included). These records and adaptations of them remain under CC BY-SA 4.0.
+     https://creativecommons.org/licenses/by-sa/4.0/
+   - Government tourism notices (`source_type = "official_notice"`): short factual
+     summaries / quotations of publicly published government notices with source
+     attribution and original URL. Please cite the issuing authority and URL.
+   - News metadata (`source_type = "news_rss_meta"`): titles, dates and links only.
+     Full article text is NOT included; copyright in articles belongs to the original
+     publishers.
+
+4. datasets/travel_transit/
+   - Beijing municipal public transport tables: Beijing Municipal Commission of
+     Transport unconditional open government data (source URL retained per record).
+   - Wikidata metro topology (`origin` / `source` from Wikidata): CC0 1.0.
+   - Records derived from Chinese Wikipedia (`license = "CC BY-SA 4.0"`): CC BY-SA 4.0
+     with per-record source URL, attribution and license link.
+
+5. open_corpus/ChinaTravel/
+   - ChinaTravel Query Dataset (LAMDA-NeSy), CC BY 4.0:
+     https://creativecommons.org/licenses/by/4.0/
+     https://huggingface.co/datasets/LAMDA-NeSy/ChinaTravel
+   - Only the easy.csv, medium.csv and human.csv subsets are bundled (unmodified CSV
+     content; only frontmatter `configs` trimmed). See open_corpus/ChinaTravel/README.md.

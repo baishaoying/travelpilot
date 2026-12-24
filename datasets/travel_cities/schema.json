@@ -1,0 +1,599 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/travelpilot/datasets/travel_cities/schema.json",
+  "title": "TravelPilot 城市与目的地数据集 Schema（JSONL 逐行记录）",
+  "description": "cities.jsonl 每行符合 $defs.city；destinations_poi.jsonl 每行符合 $defs.poi；city_monthly_climate.jsonl 每行符合 $defs.cityMonthlyClimate；city_nearby_spots.json 为 {version, radius_km, max_items, cities: {city_id: [{poi_id, distance_km}]}} 索引。",
+  "$defs": {
+    "city": {
+      "type": "object",
+      "required": [
+        "city_id",
+        "adcode",
+        "name",
+        "full_name",
+        "short_name",
+        "aliases",
+        "admin_level",
+        "country",
+        "region",
+        "province",
+        "is_origin_supported",
+        "is_destination",
+        "planning_tier",
+        "poi_count",
+        "food_poi_count",
+        "stay_poi_count",
+        "transport_poi_count",
+        "climate_data_source",
+        "lon_gcj02",
+        "lat_gcj02",
+        "coord_system",
+        "interest_tags",
+        "best_months",
+        "climate_tags",
+        "summary",
+        "daily_budget_band",
+        "source_refs"
+      ],
+      "properties": {
+        "city_id": {
+          "type": "string",
+          "pattern": "^CN-"
+        },
+        "adcode": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "full_name": {
+          "type": "string"
+        },
+        "short_name": {
+          "type": "string"
+        },
+        "name_en": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "admin_level": {
+          "enum": [
+            "province",
+            "prefecture",
+            "county"
+          ]
+        },
+        "country": {
+          "const": "中国"
+        },
+        "region": {
+          "enum": [
+            "中国大陆",
+            "中国台湾",
+            "中国香港",
+            "中国澳门"
+          ]
+        },
+        "province": {
+          "type": "string"
+        },
+        "parent_city_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent_city_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefecture_hub": {
+          "type": "string"
+        },
+        "is_origin_supported": {
+          "type": "boolean"
+        },
+        "is_destination": {
+          "type": "boolean"
+        },
+        "planning_tier": {
+          "enum": [
+            "deep",
+            "basic"
+          ]
+        },
+        "poi_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "去重后的游览类（poi_kind=sight）点位数；餐饮/住宿/交通不计入此字段"
+        },
+        "food_poi_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stay_poi_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "transport_poi_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "climate_data_source": {
+          "type": "string"
+        },
+        "lon_gcj02": {
+          "type": "number",
+          "minimum": 72,
+          "maximum": 136
+        },
+        "lat_gcj02": {
+          "type": "number",
+          "minimum": 15,
+          "maximum": 54.5
+        },
+        "coord_system": {
+          "const": "GCJ-02"
+        },
+        "airports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "best_months": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          }
+        },
+        "climate_tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "interest_tags": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "美食",
+              "自然风光",
+              "历史文化",
+              "博物馆",
+              "亲子",
+              "城市漫游",
+              "休闲",
+              "海岛",
+              "古镇",
+              "摄影"
+            ]
+          }
+        },
+        "summary": {
+          "type": "string"
+        },
+        "daily_budget_band": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "source_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "publisher",
+              "url",
+              "license",
+              "retrieved_at",
+              "fields"
+            ],
+            "properties": {
+              "publisher": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "license": {
+                "type": "string"
+              },
+              "retrieved_at": {
+                "type": "string"
+              },
+              "fields": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "poi": {
+      "type": "object",
+      "required": [
+        "poi_id",
+        "name",
+        "poi_kind",
+        "city_ids",
+        "prefecture_hub",
+        "tags",
+        "visit_minutes",
+        "ticket_estimate",
+        "indoor",
+        "area",
+        "lat",
+        "lng",
+        "coord_system",
+        "quality_score",
+        "match_method",
+        "source_refs"
+      ],
+      "properties": {
+        "poi_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2
+        },
+        "name_en": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "iconic": {
+          "type": "boolean"
+        },
+        "poi_kind": {
+          "enum": [
+            "sight",
+            "food",
+            "stay",
+            "transport"
+          ],
+          "description": "sight 游览排程；food 餐饮推荐；stay 住宿参考；transport 交通设施。非 sight 类型绝不进入景点排程池"
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "address": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "heritage_level": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "elevation_m": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "inception_year": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "religion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "website": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commons_category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "iata": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "city_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "prefecture_hub": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "美食",
+              "自然风光",
+              "历史文化",
+              "博物馆",
+              "亲子",
+              "城市漫游",
+              "休闲",
+              "海岛",
+              "古镇",
+              "摄影"
+            ]
+          }
+        },
+        "visit_minutes": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 720
+        },
+        "ticket_estimate": {
+          "type": "number",
+          "minimum": 0
+        },
+        "indoor": {
+          "type": "boolean"
+        },
+        "area": {
+          "type": "string"
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "coord_system": {
+          "const": "GCJ-02"
+        },
+        "source_coord_system": {
+          "type": "string"
+        },
+        "quality_score": {
+          "type": "number"
+        },
+        "has_zh_wiki": {
+          "type": "boolean"
+        },
+        "has_image": {
+          "type": "boolean"
+        },
+        "is_curated": {
+          "type": "boolean"
+        },
+        "match_method": {
+          "type": "string"
+        },
+        "source_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "publisher",
+              "url",
+              "license",
+              "retrieved_at",
+              "fields"
+            ],
+            "properties": {
+              "publisher": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "license": {
+                "type": "string"
+              },
+              "retrieved_at": {
+                "type": "string"
+              },
+              "fields": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "cityMonthlyClimate": {
+      "type": "object",
+      "required": [
+        "city_id",
+        "name",
+        "period",
+        "method",
+        "primary_distance_km",
+        "stations",
+        "months",
+        "source_refs"
+      ],
+      "properties": {
+        "city_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "period": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "primary_distance_km": {
+          "type": "number",
+          "minimum": 0
+        },
+        "stations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "station_id",
+              "name",
+              "distance_km"
+            ],
+            "properties": {
+              "station_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "country_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "elevation_m": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "distance_km": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "months": {
+          "type": "array",
+          "minItems": 12,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "required": [
+              "month",
+              "temp_c",
+              "precip_mm"
+            ],
+            "properties": {
+              "month": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "temp_c": {
+                "type": "number",
+                "description": "月平均气温（摄氏度）"
+              },
+              "precip_mm": {
+                "type": "number",
+                "minimum": 0,
+                "description": "月平均降水量（毫米）"
+              }
+            }
+          }
+        },
+        "source_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "publisher",
+              "url",
+              "license",
+              "retrieved_at",
+              "fields"
+            ],
+            "properties": {
+              "publisher": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "license": {
+                "type": "string"
+              },
+              "retrieved_at": {
+                "type": "string"
+              },
+              "fields": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "sourceRef": {
+      "type": "object",
+      "required": [
+        "publisher",
+        "url",
+        "license",
+        "retrieved_at",
+        "fields"
+      ],
+      "properties": {
+        "publisher": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        },
+        "retrieved_at": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

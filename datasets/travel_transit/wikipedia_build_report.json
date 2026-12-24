@@ -1,0 +1,152 @@
+{
+  "license": "CC BY-SA 4.0",
+  "source": "中文维基百科（经 Wikimedia Core REST API api.wikimedia.org 获取）",
+  "cities": [
+    {
+      "city": "宁波",
+      "overview_title": "宁波轨道交通",
+      "line_candidates": 16,
+      "lines_with_stations": 9,
+      "lines_with_first_time": 9,
+      "fare_found": true
+    },
+    {
+      "city": "合肥",
+      "overview_title": "合肥轨道交通",
+      "line_candidates": 12,
+      "lines_with_stations": 12,
+      "lines_with_first_time": 4,
+      "fare_found": true
+    },
+    {
+      "city": "福州",
+      "overview_title": "福州地铁",
+      "line_candidates": 10,
+      "lines_with_stations": 7,
+      "lines_with_first_time": 5,
+      "fare_found": true
+    },
+    {
+      "city": "厦门",
+      "overview_title": "厦门轨道交通",
+      "line_candidates": 8,
+      "lines_with_stations": 6,
+      "lines_with_first_time": 2,
+      "fare_found": false
+    },
+    {
+      "city": "南昌",
+      "overview_title": "南昌地铁",
+      "line_candidates": 9,
+      "lines_with_stations": 8,
+      "lines_with_first_time": 7,
+      "fare_found": false
+    },
+    {
+      "city": "济南",
+      "overview_title": "济南轨道交通",
+      "line_candidates": 8,
+      "lines_with_stations": 8,
+      "lines_with_first_time": 0,
+      "fare_found": true
+    },
+    {
+      "city": "青岛",
+      "overview_title": "青岛地铁",
+      "line_candidates": 14,
+      "lines_with_stations": 10,
+      "lines_with_first_time": 0,
+      "fare_found": true
+    },
+    {
+      "city": "郑州",
+      "overview_title": "郑州地铁",
+      "line_candidates": 12,
+      "lines_with_stations": 11,
+      "lines_with_first_time": 2,
+      "fare_found": false
+    },
+    {
+      "city": "武汉",
+      "overview_title": "武汉地铁",
+      "line_candidates": 18,
+      "lines_with_stations": 12,
+      "lines_with_first_time": 0,
+      "fare_found": true
+    },
+    {
+      "city": "长沙",
+      "overview_title": "长沙地铁",
+      "line_candidates": 8,
+      "lines_with_stations": 8,
+      "lines_with_first_time": 1,
+      "fare_found": true
+    },
+    {
+      "city": "广州",
+      "overview_title": "广州地铁",
+      "line_candidates": 30,
+      "lines_with_stations": 12,
+      "lines_with_first_time": 0,
+      "fare_found": true
+    },
+    {
+      "city": "深圳",
+      "overview_title": "深圳地铁",
+      "line_candidates": 24,
+      "lines_with_stations": 12,
+      "lines_with_first_time": 0,
+      "fare_found": true
+    },
+    {
+      "city": "佛山",
+      "overview_title": "佛山地铁",
+      "line_candidates": 6,
+      "lines_with_stations": 3,
+      "lines_with_first_time": 0,
+      "fare_found": true
+    },
+    {
+      "city": "东莞",
+      "overview_title": "东莞轨道交通",
+      "line_candidates": 3,
+      "lines_with_stations": 3,
+      "lines_with_first_time": 0,
+      "fare_found": true
+    },
+    {
+      "city": "南宁",
+      "overview_title": "南宁轨道交通",
+      "line_candidates": 7,
+      "lines_with_stations": 6,
+      "lines_with_first_time": 2,
+      "fare_found": true
+    },
+    {
+      "city": "成都",
+      "overview_title": "成都轨道交通",
+      "line_candidates": 21,
+      "lines_with_stations": 12,
+      "lines_with_first_time": 0,
+      "fare_found": true
+    },
+    {
+      "city": "昆明",
+      "overview_title": "昆明轨道交通",
+      "line_candidates": 7,
+      "lines_with_stations": 7,
+      "lines_with_first_time": 4,
+      "fare_found": true
+    },
+    {
+      "city": "西安",
+      "overview_title": "西安地铁",
+      "line_candidates": 14,
+      "lines_with_stations": 12,
+      "lines_with_first_time": 9,
+      "fare_found": false
+    }
+  ],
+  "line_records": 158,
+  "stop_records": 4242
+}

@@ -1,0 +1,69 @@
+{
+  "dataset_version": "2.0.0",
+  "generated_at": "2026-12-23T23:58:56+00:00",
+  "retrieved_at": "2026-12-23",
+  "cities_total": 3230,
+  "origin_supported_total": 3230,
+  "cities_by_admin_level": {
+    "province": 34,
+    "prefecture": 334,
+    "county": 2862
+  },
+  "planning_tiers": {
+    "deep": 702,
+    "basic": 2528
+  },
+  "planning_tiers_by_admin_level": {
+    "province": {
+      "deep": 34
+    },
+    "prefecture": {
+      "deep": 270,
+      "basic": 64
+    },
+    "county": {
+      "deep": 398,
+      "basic": 2464
+    }
+  },
+  "poi_total": 23943,
+  "poi_curated": 93,
+  "poi_public": 23850,
+  "poi_kind_counts": {
+    "sight": 14221,
+    "transport": 6310,
+    "food": 74,
+    "stay": 3338
+  },
+  "city_name_en_filled": 3229,
+  "climate_source": "Meteostat monthly station records (CC BY 4.0), 2010-2024 climatology",
+  "climate_cities_total": 3230,
+  "climate_cities_primary_station_le_120km": 2899,
+  "nearby_index_radius_km": 45.0,
+  "nearby_index_max_items": 12,
+  "nearby_index_cities": 3196,
+  "nearby_index_cities_with_candidates": 2453,
+  "public_poi_resolution": {
+    "raw_merged_public_pois": 26613,
+    "resolved_via_wikidata_p131": 22264,
+    "spatial_nearest_fallback": 1586,
+    "filtered_or_unresolved": {
+      "kind_transport": 6321,
+      "kind_sight": 14276,
+      "kind_food": 74,
+      "unresolved_poi": 2575,
+      "kind_stay": 3352,
+      "filtered_coord": 5,
+      "outside_cn_bbox": 6,
+      "filtered_name": 3,
+      "filtered_sensitive_name": 1
+    }
+  },
+  "taiwan_cities_included": 21,
+  "skipped_uncoordinated_county_rows": 133,
+  "coordinates": "GCJ-02 (converted from Wikidata WGS-84 P625 for Chinese coordinates; curated overlay already GCJ-02)",
+  "cities_sha256": "fec88acf0363569593505f5f7995b34d54b7f448d57dcc271a9f39f2c122e829",
+  "pois_sha256": "7b035d0f1e2d868e76e155f429d98fc9f08314f63188d30397286cae8fdc73c2",
+  "climate_sha256": "25d06a1af16c353ca8cdc0ea8116cb3bd49c2e8cb183a6d8b7280a6fcc4a6fde",
+  "nearby_index_sha256": "1cea18955573997e7090b3dcfaa3d0dab69269051e1e713b03843751b6c2ca9e"
+}

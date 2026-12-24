@@ -1,0 +1,65 @@
+{
+  "dataset": "travel_transit",
+  "version": "1.0.0",
+  "line_records": 2574,
+  "stop_records": 66195,
+  "cities_covered": [
+    "上海",
+    "东莞",
+    "佛山",
+    "北京",
+    "南京",
+    "南宁",
+    "南昌",
+    "厦门",
+    "合肥",
+    "哈尔滨",
+    "大连",
+    "天津",
+    "宁波",
+    "广州",
+    "成都",
+    "无锡",
+    "昆明",
+    "杭州",
+    "武汉",
+    "沈阳",
+    "济南",
+    "深圳",
+    "福州",
+    "苏州",
+    "西安",
+    "郑州",
+    "重庆",
+    "长沙",
+    "青岛"
+  ],
+  "city_count": 29,
+  "first_time_coverage": 105,
+  "fare_text_coverage": 2434,
+  "records_by_origin": {
+    "beijing_official_gov_open": 2313,
+    "wikidata_cc0_qlever": 103,
+    "wikipedia_cc_by_sa_4_0": 158
+  },
+  "lines_sha256": "cfedd321bbfe62ea88e352adb5bd73f3f6d85163492187947ddd281143ea8379",
+  "stops_sha256": "d125920aea20ffb7fd5ce20a18d81ace893325aab71b286c71c24b4d867c51a3",
+  "sources": {
+    "beijing_jtw": "https://service.jtw.beijing.gov.cn/cxsjxz/",
+    "beijing_fare_policy": [
+      "https://fgw.beijing.gov.cn/fgwzwgk/2024zcwj/bwqtwj/201912/t20191226_3725389.htm",
+      "https://www.beijing.gov.cn/fwcj/jiage/jtfw1/65c1e87611a82834a8639630.html"
+    ],
+    "wikidata_qlever": "https://qlever.dev/api/wikidata"
+  },
+  "licenses": [
+    "政府开放数据（北京市交通委无条件开放，附来源链接）",
+    "Wikidata CC0-1.0（及 OpenCC Apache-2.0 繁简转换工具表）",
+    "中文维基百科 CC BY-SA 4.0（逐条附 source_url 与 attribution_text，不混入 CC0 travel_cities）"
+  ],
+  "warnings": [
+    "北京公交 XLSX 不含首末班时刻与线路坐标，首末班字段按设计保留为 null 并指引地图按需查询。",
+    "Wikidata QLever 公共端点当时受共享 IP 查询预算限制（baidu-crawler 耗尽 600s/小时配额返回 429），未绕过限流；10 城使用已缓存的 CC0 查询结果，其余 18 城改用中文维基百科 CC BY-SA 4.0 公开条目补充线站与部分首末班。",
+    "维基百科来源线路未公开逐站坐标，lat/lng 保留 null，公交距离提示自动回退到地图按需换乘；许可逐条标注为 CC BY-SA 4.0 并附原文链接与署名说明。"
+  ]
+}

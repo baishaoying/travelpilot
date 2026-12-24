@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
-import numpy as np
+if TYPE_CHECKING:
+    import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,6 +36,8 @@ class LocalEmbeddingEncoder:
 
     def embed(self, texts: list[str]) -> np.ndarray:
         """Return (N, dim) float32 L2-normalized embeddings. Raises RuntimeError if unavailable."""
+        import numpy as np
+
         if self._failed_reason:
             raise RuntimeError(self._failed_reason)
         if not texts:

@@ -51,6 +51,8 @@ class SettingsBody(BaseModel):
     model: str | None = None
     search_enabled: bool | None = None
     search_timeout: float | None = None
+    agent_mode: str | None = None
+    hybrid_search_enabled: bool | None = None
     clear_api_key: bool = False
 
 
@@ -116,6 +118,8 @@ def update_settings(body: SettingsBody) -> dict:
         model=body.model,
         search_enabled=body.search_enabled,
         search_timeout=body.search_timeout,
+        agent_mode=body.agent_mode,
+        hybrid_search_enabled=body.hybrid_search_enabled,
         clear_api_key=body.clear_api_key,
     )
     return get_runtime().public_dict()

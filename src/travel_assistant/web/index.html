@@ -167,6 +167,12 @@ main { flex: 1; display: grid; grid-template-columns: 196px minmax(370px, 470px)
 .test-out.ok { display: block; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
 .test-out.bad { display: block; background: #fff1f2; border: 1px solid #fecdd3; color: #9f1239; }
 .test-out.info { display: block; background: #f1f5f9; color: #475569; }
+.trace-details { margin-top: 9px; border-top: 1px dashed #dbe3ef; padding-top: 6px; font-size: 12px; color: #475569; }
+.trace-details summary { cursor: pointer; font-weight: 600; color: #0f766e; user-select: none; outline: none; }
+.trace-details ul { margin: 6px 0 2px; padding-left: 18px; line-height: 1.6; }
+.trace-details li { margin-bottom: 3px; word-break: break-word; }
+.trace-stage { display: inline-block; background: #eef2f7; color: #334155; border-radius: 4px; padding: 0 5px; font-size: 11px; margin-right: 5px; font-family: ui-monospace, Consolas, monospace; }
+.mode-tag { background: #ede9fe; color: #5b21b6; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; margin-left: 6px; }
 .close-x { background: #f1f5f9; color: #475569; border: none; border-radius: 8px; font-size: 16px; width: 32px; height: 32px; cursor: pointer; }
 </style>
 </head>
@@ -231,6 +237,21 @@ main { flex: 1; display: grid; grid-template-columns: 196px minmax(370px, 470px)
       <button class="close-x" onclick="closeSettings()" title="关闭">✕</button>
     </div>
     <div class="modal-bd">
+      <div class="cfg-card" id="sec-agent">
+        <div class="cfg-head">
+          <b>🧠 Agent 执行模式（决策与工具调用架构）</b>
+        </div>
+        <div class="tip-line">两种模式共享同一套 11 个工具内核：「状态机模式」由规则路由 + 槽位任务流驱动，离线可用、行为确定；「Function Calling 模式」把工具 JSON Schema 交给大模型自主选择与组装参数，写操作仍由宿主护栏强制二次确认（需先开启上方大模型）。</div>
+        <label class="f-label" for="cfgAgentMode">执行模式选择</label>
+        <select id="cfgAgentMode" class="f-input" style="max-width:420px">
+          <option value="state_machine">状态机模式（确定性优先 · 离线可用）</option>
+          <option value="function_calling">Function Calling 模式（LLM 自主选择工具 · 需开启大模型）</option>
+        </select>
+        <div class="btn-row">
+          <button class="btn-std" onclick="saveAgentMode()">保存执行模式</button>
+        </div>
+      </div>
+
       <div class="cfg-card" id="sec-llm">
         <div class="cfg-head">
           <b>🤖 是否接入大模型（LLM）</b>
@@ -277,6 +298,16 @@ main { flex: 1; display: grid; grid-template-columns: 196px minmax(370px, 470px)
           </div>
         </div>
         <div class="tip-line">开启后：1) 知识问答与政策咨询实时调用 Bing 网页检索并附原文链接；2) 行程看板修改出发日期或点击「刷新天气」时，若日期在未来 15 天内将调用 Open-Meteo 免费接口拉取实时天气预报（免 Key），超预报期仍展示 Meteostat 历史气候均值。</div>
+        <div style="margin-top:12px; border-top:1px dashed #e2e8f0; padding-top:10px">
+          <div class="cfg-head">
+            <b>🔍 混合检索 Hybrid RAG（BM25 + 向量 RRF 融合）</b>
+            <div class="cfg-row-sw">
+              <button id="mHybridSwitch" class="sw-btn big light-off" role="switch" aria-checked="false" onclick="quickToggleHybrid()"><span class="knob"></span></button>
+              <span id="mHybridSwText">关闭中</span>
+            </div>
+          </div>
+          <div class="tip-line" style="margin-top:4px">开启后知识问答用 BM25 关键词检索 + 本地 bge-small-zh 向量余弦检索按 RRF 融合排序，语义泛化更强（首次编码约 20 秒，之后毫秒级）；向量模型不可用时自动回退 BM25。与上方联网搜索互不影响。</div>
+        </div>
         <label class="f-label" for="cfgSearchTimeout">单次联网搜索超时时间（秒）</label>
         <select id="cfgSearchTimeout" class="f-input" style="max-width:200px">
           <option value="5">5 秒（最快回退）</option>
@@ -340,7 +371,8 @@ function addUserMsg(text) {
 function renderBotHtml(data) {
   const cls = {plan: 'i-plan', knowledge: 'i-knowledge', task: 'i-task', chitchat: 'i-chitchat'}[data.intent] || 'i-chitchat';
   const label = data.intent_label || '助手回复';
-  let inner = `<div class="bubble-bot"><div class="tag-row"><span class="intent-tag ${cls}">${esc(label)}${data.task_label ? ' · ' + esc(data.task_label) : ''}</span><span class="meta-ms">${data.latency_ms != null ? Math.round(data.latency_ms) + ' ms' : ''}</span></div>`;
+  const modeTag = data.execution_mode === 'function_calling' ? '<span class="mode-tag">FC Agent</span>' : '';
+  let inner = `<div class="bubble-bot"><div class="tag-row"><span class="intent-tag ${cls}">${esc(label)}${data.task_label ? ' · ' + esc(data.task_label) : ''}</span>${modeTag}<span class="meta-ms">${data.latency_ms != null ? Math.round(data.latency_ms) + ' ms' : ''}</span></div>`;
   inner += fmtMd(data.text);
 
   if (data.products && data.products.length) {
@@ -368,6 +400,14 @@ function renderBotHtml(data) {
       const link = s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">查看原文 ↗</a>` : '';
       return `<div class="src-item">来源：${esc(s.title)} · ${esc(s.origin)}<span class="lic">${esc(s.license)}</span>${link}</div>`;
     }).join('') + '</div>';
+  }
+  if (data.trace && data.trace.steps && data.trace.steps.length) {
+    const stepsHtml = data.trace.steps.map(st => {
+      const extra = st.latency_ms != null ? `（${Math.round(st.latency_ms)} ms）` : '';
+      return `<li><span class="trace-stage">${esc(st.stage)}</span>${esc(st.detail)}${extra}</li>`;
+    }).join('');
+    const modeLabel = data.trace.mode === 'function_calling' ? 'Function Calling' : '状态机';
+    inner += `<details class="trace-details"><summary>查看本轮执行轨迹（${modeLabel} · ${data.trace.steps.length} 步）</summary><ul>${stepsHtml}</ul></details>`;
   }
   inner += '</div>';
   return inner;
@@ -527,6 +567,8 @@ function renderHistoryDetail(d) {
         sources: m.sources || [],
         products: m.products || [],
         orders: m.orders || [],
+        trace: m.trace || null,
+        execution_mode: m.execution_mode || 'state_machine',
       });
     }
   }
@@ -861,9 +903,11 @@ function setSw(el, on) {
   el.setAttribute('aria-checked', on ? 'true' : 'false');
 }
 function modePillText(s) {
-  const llmPart = s.llm_ready ? '大模型已启用' : (s.llm_enabled ? 'LLM缺Key未就绪' : '离线规则模式');
+  let llmPart = s.llm_ready ? '大模型已启用' : (s.llm_enabled ? 'LLM缺Key未就绪' : '离线规则模式');
+  if (s.llm_ready && s.agent_mode === 'function_calling') llmPart = 'Function Calling Agent';
   const sPart = s.search_enabled ? ' · 联网搜索开' : '';
-  return llmPart + sPart;
+  const hPart = s.hybrid_search_enabled ? ' · 混合检索开' : '';
+  return llmPart + sPart + hPart;
 }
 function applySettingsUI(s) {
   settingsState = s;
@@ -873,6 +917,9 @@ function applySettingsUI(s) {
   setSw(document.getElementById('mSearchSwitch'), s.search_enabled);
   document.getElementById('mLlmSwText').textContent = s.llm_enabled ? (s.llm_ready ? '已开启（生效中）' : '已开启但缺 Key 未就绪') : '关闭中（离线规则）';
   document.getElementById('mSearchSwText').textContent = s.search_enabled ? '已开启联网检索' : '关闭中';
+  setSw(document.getElementById('mHybridSwitch'), s.hybrid_search_enabled);
+  document.getElementById('mHybridSwText').textContent = s.hybrid_search_enabled ? '已开启混合检索' : '关闭中';
+  if (s.agent_mode) document.getElementById('cfgAgentMode').value = s.agent_mode;
   document.getElementById('modePill').textContent = modePillText(s);
   document.getElementById('keyStatusLine').textContent = s.has_api_key
     ? `当前已保存 Key：${s.api_key_masked}（输入框留空则保持不变）`
@@ -970,6 +1017,35 @@ async function toggleModalLlm() {
 }
 async function toggleModalSearch() {
   await quickToggleSearch();
+}
+async function quickToggleHybrid() {
+  if (!settingsState) return;
+  const target = !settingsState.hybrid_search_enabled;
+  try {
+    await postSettings(
+      {hybrid_search_enabled: target},
+      target
+        ? '已开启 **Hybrid RAG 混合检索**：知识问答使用 BM25 + 本地向量 RRF 融合（首次加载向量模型约 20 秒，可在「执行轨迹」里查看检索方式）。'
+        : '已关闭 **混合检索**，切回纯 BM25 关键词检索。'
+    );
+    showToast(target ? '混合检索已开启' : '混合检索已关闭');
+  } catch (e) { showToast(e.message); }
+}
+async function saveAgentMode() {
+  const mode = document.getElementById('cfgAgentMode').value;
+  if (mode === 'function_calling' && !(settingsState && settingsState.llm_ready)) {
+    showToast('Function Calling 模式需先开启大模型（请先在下方填写 Key 并开启）');
+    return;
+  }
+  try {
+    await postSettings(
+      {agent_mode: mode},
+      mode === 'function_calling'
+        ? '已切换为 **Function Calling Agent 模式**：模型将根据工具 Schema 自主选择工具并组装参数；写操作仍需回复「确认」后执行。'
+        : '已切回 **状态机模式**（规则路由优先 + NLU 兜底）。'
+    );
+    showToast('执行模式已保存');
+  } catch (e) { showToast(e.message); }
 }
 async function saveLlm(enableFlag) {
   const base = document.getElementById('cfgBaseUrl').value.trim();

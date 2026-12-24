@@ -54,7 +54,8 @@ class SessionContext:
     paused_tasks: list[TaskFrame] = field(default_factory=list)
     plan: dict | None = None
     last_intent: str | None = None
-    history: list[dict[str, str]] = field(default_factory=list)
+    history: list[dict[str, Any]] = field(default_factory=list)
+    pending_action: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -64,6 +65,7 @@ class SessionContext:
         raw_task = data.get("active_task")
         paused = [TaskFrame(**item) for item in data.get("paused_tasks") or []]
         task = TaskFrame(**raw_task) if isinstance(raw_task, dict) else None
+        pending = data.get("pending_action")
         return cls(
             session_id=str(data.get("session_id") or "default"),
             active_task=task,
@@ -71,6 +73,7 @@ class SessionContext:
             plan=data.get("plan") if isinstance(data.get("plan"), dict) else None,
             last_intent=data.get("last_intent"),
             history=list(data.get("history") or []),
+            pending_action=dict(pending) if isinstance(pending, dict) else None,
         )
 
 
@@ -89,6 +92,8 @@ class Reply:
     orders: list[dict[str, Any]] = field(default_factory=list)
     paused_hint: str | None = None
     latency_ms: float = 0.0
+    execution_mode: str = "state_machine"
+    trace: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

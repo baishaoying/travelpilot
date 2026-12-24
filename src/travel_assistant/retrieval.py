@@ -22,6 +22,44 @@ BY_URL = "https://creativecommons.org/licenses/by/4.0/"
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9]+|[一-鿿]")
 
+# Hybrid RAG confidence thresholds (shared by DialogueEngine and scripts/run_eval.py)
+HYBRID_VECTOR_MIN_SIM = 0.52
+HYBRID_BM25_VECTOR_FLOOR = 0.40
+
+
+def filter_bm25_confident(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Pure BM25 acceptance rule: relative score plus keyword/bigram corroboration."""
+    top_score = hits[0]["score"] if hits else 0.0
+    return [
+        h
+        for h in hits
+        if h["score"] >= max(6.0, top_score * 0.35)
+        and (h.get("kw_hit") or h.get("match_count", 0) >= 2)
+    ][:2]
+
+
+def filter_hybrid_confident(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Hybrid acceptance rule with cross-channel corroboration.
+
+    Accepts either (a) dense cosine >= HYBRID_VECTOR_MIN_SIM, or (b) a strong lexical
+    match (relative BM25 score + keyword/multi-bigram match) whose vector cosine is at
+    least HYBRID_BM25_VECTOR_FLOOR. Rule (b) prevents OOD keyword collisions from
+    overriding a clearly low semantic similarity.
+    """
+    bm25_top = max((h.get("bm25_score", 0.0) for h in hits), default=0.0)
+    return [
+        h
+        for h in hits
+        if (
+            (
+                h.get("bm25_score", 0.0) >= max(10.0, bm25_top * 0.45)
+                and (h.get("kw_hit") or h.get("match_count", 0) >= 2)
+                and h.get("vector_score", 0.0) >= HYBRID_BM25_VECTOR_FLOOR
+            )
+            or h.get("vector_score", 0.0) >= HYBRID_VECTOR_MIN_SIM
+        )
+    ][:2]
+
 
 def tokenize(text: str) -> list[str]:
     """Mixed ASCII word and Chinese unigram/bigram tokenizer (stdlib only)."""
@@ -207,9 +245,10 @@ class KnowledgeIndex:
         # Also match prefecture hub names (e.g. 成都是 prefecture_hub)
         return found
 
-    def search(
-        self, query: str, limit: int = 4, city_filter: list[str] | None = None
-    ) -> list[dict[str, Any]]:
+    def _bm25_rank(
+        self, query: str, city_filter: list[str] | None = None
+    ) -> tuple[list[tuple[float, dict[str, Any]]], list[str]]:
+        """Return (sorted (score, doc) pairs, query bigram list) using Okapi BM25 + FAQ kw bonus."""
         self.ensure_loaded()
         noise_pre = {
             "政策",
@@ -232,6 +271,9 @@ class KnowledgeIndex:
             "可以",
             "是否",
             "哪些",
+            "么办",
+            "有没",
+            "能不",
         }
         q_tokens: Counter[str] = Counter()
         q_bigram_list: list[str] = []
@@ -267,6 +309,9 @@ class KnowledgeIndex:
             "可以",
             "是否",
             "哪些",
+            "么办",
+            "有没",
+            "能不",
         }
         q_tokens = Counter({k: v for k, v in q_tokens.items() if k not in noise})
         cities = city_filter or self.extract_cities(query)
@@ -289,6 +334,7 @@ class KnowledgeIndex:
                 for kw in doc.get("keywords", [])
                 if kw and kw not in generic_kw and kw in query
             )
+            doc["_kw_bonus"] = kw_bonus
             if score <= 0 and kw_bonus <= 0:
                 continue
             score = (score + kw_bonus) * doc["weight"]
@@ -296,36 +342,148 @@ class KnowledgeIndex:
                 score *= 1.8
             scored.append((score, doc))
         scored.sort(key=lambda pair: pair[0], reverse=True)
-        # De-duplicate by title
+        return scored, q_bigram_list
+
+    def _format_hit(
+        self, score: float, doc: dict[str, Any], q_bigram_list: list[str]
+    ) -> dict[str, Any]:
+        item = {
+            k: v for k, v in doc.items() if k not in ("_text", "_tf", "body", "weight", "keywords")
+        }
+        item["score"] = round(score, 3)
+        hit_positions = sorted(
+            pos for pos, tok in enumerate(q_bigram_list) if doc["_tf"].get(tok, 0) > 0
+        )
+        concepts = 0
+        last_pos = -10
+        for pos in hit_positions:
+            if pos - last_pos > 1:
+                concepts += 1
+            last_pos = pos
+        item["match_count"] = concepts
+        item["kw_hit"] = doc.get("_kw_bonus", 0) > 0
+        return item
+
+    def search(
+        self, query: str, limit: int = 4, city_filter: list[str] | None = None
+    ) -> list[dict[str, Any]]:
+        self.ensure_loaded()
+        scored, q_bigram_list = self._bm25_rank(query, city_filter)
         results: list[dict[str, Any]] = []
         seen: set[str] = set()
         for score, doc in scored:
             if doc["title"] in seen:
                 continue
             seen.add(doc["title"])
-            item = {
-                k: v
-                for k, v in doc.items()
-                if k not in ("_text", "_tf", "body", "weight", "keywords")
-            }
-            item["score"] = round(score, 3)
-            # Count non-adjacent matched query bigrams so overlapping slices of one word
-            # (e.g. "殖民"+"民地") count as one concept rather than two independent hits.
-            hit_positions = sorted(
-                pos for pos, tok in enumerate(q_bigram_list) if doc["_tf"].get(tok, 0) > 0
-            )
-            concepts = 0
-            last_pos = -10
-            for pos in hit_positions:
-                if pos - last_pos > 1:
-                    concepts += 1
-                last_pos = pos
-            item["match_count"] = concepts
-            item["kw_hit"] = bool(kw_bonus > 0)
+            item = self._format_hit(score, doc, q_bigram_list)
             results.append(item)
             if len(results) >= limit:
                 break
         return results
+
+    def _document_vectors(self, embed_fn) -> Any:
+        import numpy as np
+
+        self.ensure_loaded()
+        if not hasattr(self, "_vec_cache"):
+            self._vec_cache: dict[Any, Any] = {}
+        key = getattr(embed_fn, "__self__", embed_fn) or id(embed_fn)
+        if key not in self._vec_cache:
+            texts = [
+                f"{d['title']}。{d.get('body') or d.get('snippet') or ''}"[:500] for d in self.docs
+            ]
+            vecs = np.asarray(embed_fn(texts), dtype=np.float32)
+            norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+            norms = np.where(norms == 0, 1.0, norms)
+            self._vec_cache[key] = vecs / norms
+        return self._vec_cache[key]
+
+    def search_hybrid(
+        self,
+        query: str,
+        limit: int = 4,
+        city_filter: list[str] | None = None,
+        *,
+        embed_fn=None,
+        rrf_k: int = 60,
+    ) -> list[dict[str, Any]]:
+        """Reciprocal Rank Fusion (RRF) of BM25 lexical rank and dense embedding cosine rank.
+
+        RRF score for a document is sum(1 / (rrf_k + rank_i)) over each ranking list,
+        avoiding brittle cross-scale score normalization.
+        """
+        import numpy as np
+
+        from travel_assistant.embedding_retriever import get_encoder
+
+        self.ensure_loaded()
+        if embed_fn is None:
+            encoder = get_encoder()
+            embed_fn = encoder.embed
+
+        scored, q_bigram_list = self._bm25_rank(query, city_filter)
+        bm25_ranked: list[dict[str, Any]] = []
+        seen_bm: set[str] = set()
+        for score, doc in scored:
+            if doc["title"] in seen_bm:
+                continue
+            seen_bm.add(doc["title"])
+            bm25_ranked.append({"doc": doc, "bm25_score": score})
+            if len(bm25_ranked) >= 40:
+                break
+
+        cities = city_filter or self.extract_cities(query)
+        doc_vecs = self._document_vectors(embed_fn)
+        q_vec = np.asarray(embed_fn([query]), dtype=np.float32)[0]
+        q_vec = q_vec / (np.linalg.norm(q_vec) or 1.0)
+        cos = doc_vecs @ q_vec
+
+        order = np.argsort(-cos)
+        vec_ranked: list[dict[str, Any]] = []
+        seen_v: set[str] = set()
+        for idx in order:
+            doc = self.docs[int(idx)]
+            if cities and doc["city_tags"] and not any(c in doc["city_tags"] for c in cities):
+                # Keep city-specific docs boosted rather than dropped
+                vec_bonus = 0.05
+            else:
+                vec_bonus = 0.0
+            title = doc["title"]
+            if title in seen_v:
+                continue
+            seen_v.add(title)
+            vec_ranked.append(
+                {"doc": doc, "vector_score": float(cos[idx]) + vec_bonus, "idx": int(idx)}
+            )
+            if len(vec_ranked) >= 40:
+                break
+
+        fused: dict[str, dict[str, Any]] = {}
+        for rank, row in enumerate(bm25_ranked, start=1):
+            t = row["doc"]["title"]
+            fused.setdefault(
+                t, {"doc": row["doc"], "bm25_score": row["bm25_score"], "vector_score": 0.0}
+            )
+            fused[t]["bm25_rank"] = rank
+            fused[t]["rrf"] = fused[t].get("rrf", 0.0) + 1.0 / (rrf_k + rank)
+        for rank, row in enumerate(vec_ranked, start=1):
+            t = row["doc"]["title"]
+            fused.setdefault(
+                t, {"doc": row["doc"], "bm25_score": 0.0, "vector_score": row["vector_score"]}
+            )
+            fused[t]["vector_rank"] = rank
+            fused[t]["vector_score"] = row["vector_score"]
+            fused[t]["rrf"] = fused[t].get("rrf", 0.0) + 1.0 / (rrf_k + rank)
+
+        merged = sorted(fused.values(), key=lambda x: x.get("rrf", 0.0), reverse=True)
+        out: list[dict[str, Any]] = []
+        for row in merged[:limit]:
+            item = self._format_hit(row.get("bm25_score", 0.0), row["doc"], q_bigram_list)
+            item["bm25_score"] = round(row.get("bm25_score", 0.0), 3)
+            item["vector_score"] = round(row.get("vector_score", 0.0), 4)
+            item["rrf_score"] = round(row.get("rrf", 0.0), 6)
+            out.append(item)
+        return out
 
     def faq_by_id(self, faq_id: str) -> dict[str, str] | None:
         for item in FAQ_ITEMS:

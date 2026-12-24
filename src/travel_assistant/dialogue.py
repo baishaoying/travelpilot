@@ -11,13 +11,22 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+from travel_assistant.fc_agent import handle_pending_action, run_function_calling_turn
 from travel_assistant.flows import FlowEngine, FlowResult, _extract_invoice_title
 from travel_assistant.intents import _CHITCHAT, _KNOWLEDGE_HINT, classify_intent, llm_nlu_fallback
 from travel_assistant.llm import chat_completion, chat_completion_stream
 from travel_assistant.models import INTENT_LABELS, Reply, SessionContext, TaskFrame
-from travel_assistant.retrieval import BY_URL, CC0_URL, get_index
+from travel_assistant.retrieval import (
+    BY_URL,
+    CC0_URL,
+    filter_bm25_confident,
+    filter_hybrid_confident,
+    get_index,
+)
 from travel_assistant.runtime import get_runtime
 from travel_assistant.storage import Storage
+from travel_assistant.tools import ToolContext
+from travel_assistant.tracer import TurnTrace
 from travel_assistant.web_search import search_web
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -94,10 +103,33 @@ class DialogueEngine:
         ctx.history.append({"role": "user", "text": clean})
 
         reply: Reply | None = None
+        rt_cfg = get_runtime().snapshot()
+        rt_ready = get_runtime().llm_ready()
+        trace = TurnTrace(
+            mode="state_machine",
+            model=rt_cfg.model if rt_ready else "",
+        )
+
+        # 0) Frozen write-action confirmation (created by Function Calling guardrail)
+        if ctx.pending_action:
+            tctx = ToolContext(
+                storage=self.storage,
+                session_id=ctx.session_id,
+                current_plan=ctx.plan,
+                allow_network=rt_cfg.search_enabled,
+                index=self.index,
+            )
+            reply = handle_pending_action(ctx, clean, tctx, trace)
+            if reply is not None:
+                ctx.plan = tctx.current_plan
+                reply.trace = trace.to_dict()
 
         # 1) Explicit resume of an interrupted task
         m_resume = _RESUME_RE.match(clean)
-        if m_resume and not re.search(r"行程|规划", clean):
+        if reply is not None:
+            pass
+        elif m_resume and not re.search(r"行程|规划", clean):
+            trace.add("resume", "命中「继续」恢复指令，弹出 paused_tasks 栈顶任务")
             if ctx.paused_tasks:
                 task = ctx.paused_tasks.pop()
                 ctx.active_task = task
@@ -168,7 +200,7 @@ class DialogueEngine:
                 )
             # Side policy question during a task -> answer without losing task state
             elif intent == "knowledge":
-                side = self._run_knowledge(ctx, clean, on_token=on_token)
+                side = self._run_knowledge(ctx, clean, on_token=on_token, trace=trace)
                 prompt = self.flows.current_prompt(active)
                 side.text = f"{side.text}\n\n——\n回到刚才的「{active.label()}」：{prompt}"
                 side.task_label = active.label()
@@ -213,9 +245,21 @@ class DialogueEngine:
                 else:
                     reply = self._run_flow(ctx, active.flow, clean)
 
-        # 4) No active task -> normal intent dispatch
+        # 4) No active task -> optional Function Calling or normal state machine dispatch
         if reply is None:
+            if rt_cfg.agent_mode == "function_calling" and rt_ready:
+                trace.mode = "function_calling"
+                reply = run_function_calling_turn(self, ctx, clean, trace=trace, on_token=on_token)
+                if reply is not None:
+                    trace.mode = "function_calling"
+                    reply.trace = trace.to_dict()
+
+        if reply is None:
+            trace.mode = "state_machine"
             intent, flow = classify_intent(clean, has_plan=ctx.plan is not None)
+            trace.add(
+                "intent_rule", f"规则意图路由：intent={intent}" + (f", flow={flow}" if flow else "")
+            )
             nlu_slots: dict[str, Any] | None = None
             low_conf = (intent == "chitchat" and not _CHITCHAT.match(clean)) or (
                 intent == "knowledge"
@@ -223,11 +267,16 @@ class DialogueEngine:
                 and bool(re.search(r"退|订单|发票|开票|改|订|钱", clean))
             )
             if low_conf and get_runtime().llm_ready():
+                trace.add("nlu_call", "规则低置信命中口语化模糊表达，调用 LLM NLU JSON 兜底")
                 nlu = llm_nlu_fallback(
                     clean,
                     has_active_task=False,
                     has_plan=ctx.plan is not None,
                     timeout=8.0,
+                )
+                trace.add(
+                    "nlu_result",
+                    f"NLU 返回：{nlu}" if nlu else "NLU 返回非合法 JSON 或超时，静默回退原规则结果",
                 )
                 if nlu and (
                     nlu["intent"] != intent or (nlu["intent"] == "task" and nlu["flow"] != flow)
@@ -242,11 +291,19 @@ class DialogueEngine:
             elif intent == "plan":
                 reply = self._run_plan(ctx, clean)
             elif intent == "knowledge":
-                reply = self._run_knowledge(ctx, clean, on_token=on_token)
+                reply = self._run_knowledge(ctx, clean, on_token=on_token, trace=trace)
             else:
                 reply = self._run_chitchat(ctx, clean, on_token=on_token)
 
         ctx.last_intent = reply.intent
+        reply.latency_ms = round((time.perf_counter() - start) * 1000, 1)
+        if trace.mode == "state_machine" and (
+            not trace.steps or trace.steps[-1].get("stage") != "reply"
+        ):
+            trace.add(
+                "reply", f"完成状态机分支：intent={reply.intent}，耗时 {reply.latency_ms:.0f} ms"
+            )
+        reply.trace = trace.to_dict()
         ctx.history.append(
             {
                 "role": "assistant",
@@ -258,6 +315,8 @@ class DialogueEngine:
                 "sources": reply.sources,
                 "products": reply.products,
                 "orders": reply.orders,
+                "execution_mode": reply.execution_mode,
+                "trace": reply.trace,
             }
         )
         self.storage.save_session(ctx)
@@ -266,7 +325,6 @@ class DialogueEngine:
         if reply.plan is None and reply.intent != "plan":
             reply.plan = ctx.plan
         reply.session_id = session_id
-        reply.latency_ms = round((time.perf_counter() - start) * 1000, 1)
         data = reply.to_dict()
         data["paused_tasks"] = [t.label() for t in ctx.paused_tasks]
         data["active_task"] = ctx.active_task.label() if ctx.active_task else None
@@ -415,18 +473,39 @@ class DialogueEngine:
         text: str,
         *,
         on_token: Callable[[str], None] | None = None,
+        trace: TurnTrace | None = None,
     ) -> Reply:
         rt_cfg = get_runtime().snapshot()
         cities = self.index.extract_cities(text)
-        hits = self.index.search(text, limit=4, city_filter=cities or None)
+        hybrid_used = False
+        hybrid_note = ""
+        hits: list[dict[str, Any]] = []
+        confident: list[dict[str, Any]] = []
+        if rt_cfg.hybrid_search_enabled:
+            try:
+                from travel_assistant.embedding_retriever import get_encoder
 
-        top_score = hits[0]["score"] if hits else 0.0
-        confident = [
-            h
-            for h in hits
-            if h["score"] >= max(6.0, top_score * 0.35)
-            and (h.get("kw_hit") or h.get("match_count", 0) >= 2)
-        ][:2]
+                hits = self.index.search_hybrid(
+                    text, limit=6, city_filter=cities or None, embed_fn=get_encoder().embed
+                )
+                hybrid_used = True
+                confident = filter_hybrid_confident(hits)
+            except Exception as exc:  # noqa: BLE001
+                hybrid_note = (
+                    f"\n\n（向量模型当前不可用：{type(exc).__name__}，本次已自动回退 BM25 检索。）"
+                )
+
+        if not hybrid_used:
+            hits = self.index.search(text, limit=4, city_filter=cities or None)
+            confident = filter_bm25_confident(hits)
+        if trace is not None:
+            mode_txt = (
+                "Hybrid RAG（BM25 + 向量余弦 RRF 融合）" if hybrid_used else "纯 BM25 关键词检索"
+            )
+            trace.add(
+                "retrieval",
+                f"{mode_txt}：候选 {len(hits)} 条，按拒识阈值采信 {len(confident)} 条",
+            )
 
         # Live web search (only when the search switch is turned on)
         web_hits: list[dict[str, str]] = []
@@ -512,6 +591,8 @@ class DialogueEngine:
                 )
                 if llm_free:
                     msg = llm_free + (("\n\n" + web_note) if web_note else "")
+            if hybrid_note:
+                msg += hybrid_note
             return Reply(
                 text=msg,
                 intent="knowledge",
@@ -540,7 +621,7 @@ class DialogueEngine:
                 "\n\n**🌐 联网检索补充**（网页摘要仅供参考，链接见下方来源）：\n" + web_lines
             )
 
-        body = "\n\n".join(body_parts) + weather_block + sights_block + web_block
+        body = "\n\n".join(body_parts) + weather_block + sights_block + web_block + hybrid_note
         if web_note:
             body += "\n\n" + web_note
 

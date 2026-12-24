@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "travelpilot-planner"
 version = "0.1.0"
-description = "Standalone deterministic itinerary planner with weather, transit and open data support"
+description = "Deterministic itinerary planner and multi-mode travel Agent (state machine, Function Calling, MCP)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -17,8 +17,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.13"]
-server = ["fastapi>=0.110", "uvicorn>=0.27"]
+dev = ["pytest>=8.0", "ruff>=0.13", "mcp>=2.0"]
+server = ["fastapi>=0.110", "uvicorn>=0.27", "mcp>=2.0"]
+vector = ["fastembed>=0.4", "numpy>=1.26"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

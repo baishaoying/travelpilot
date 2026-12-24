@@ -26,6 +26,79 @@ python -m travel_assistant --port 18082
 
 浏览器打开 `http://127.0.0.1:18082` 即可使用。无需任何配置即可离线体验全部核心功能；如需大模型或联网检索，点击页面右上角 **大模型** / **联网搜索** 开关与「接入设置」按钮即可。
 
+## Agent 工程能力：双模执行、MCP Server、Hybrid RAG 与执行轨迹
+
+`travel_assistant` 在保留零 Key 离线状态机的同时，新增了可插拔的 Agent 架构：**原生 Function Calling** 与 **MCP Server 共用同一套 11 个工具注册表**，配合 **Hybrid RAG 混合检索**、**宿主侧写操作二次确认护栏** 与 **逐轮执行轨迹（Trace）** 面板。
+
+![Function Calling 执行轨迹与写护栏真实运行截图](docs/images/agent_trace_demo.png)
+
+上图说明（真实网页运行，未接外部付费 API）：第 1 轮由本地状态机生成成都 3 日行程并渲染右侧看板；后 2 轮开启 **Function Calling Agent** 模式，模型端点指向本地 OpenAI 兼容 Mock 服务（演示无 Key 时的完整 FC 循环，工具执行与数据库读写全部为真实本地代码）。截图可见紫色 `FC Agent` 标签、`query_order` 工具调用参数与毫秒耗时、以及 `apply_refund` 写工具被安全护栏拦截（`guardrail`）冻结参数等待二次确认的执行轨迹折叠面板。
+
+### 1. 双执行模式与写护栏
+
+| 维度 | 确定性状态机（默认，零 Key） | Function Calling 模式（`agent_mode="function_calling"`） |
+| --- | --- | --- |
+| 决策方式 | `classify_intent` 规则路由 + 可选 LLM JSON NLU 兜底 + 槽位状态机 | OpenAI 兼容接口携带 `tools`（由 Pydantic `model_json_schema()` 生成），模型自主选择工具并多轮调用（上限 4 轮） |
+| 可用条件 | 完全离线即可运行 | 开启「大模型」开关并配置 Base URL / Key；兼容 Kimi K3 等模型（请求不携带 `temperature`） |
+| 容错 | 纯本地无外部依赖 | 首次请求超时/接口不支持 `tools` 时自动回退状态机，并在 Trace 记录 `fallback` |
+| 写安全 | 状态机任务内确认 | **宿主代码强制护栏**：写工具未确认只冻结参数快照返回 `needs_confirmation`，绝不落库；确认快照持久化在 SQLite `pending_action`，重启后仍有效；「确认 / 取消」轮**本地执行、0 次 LLM 调用** |
+
+### 2. 统一工具注册表与 MCP Server（11 个工具）
+
+`src/travel_assistant/tools.py` 定义 11 个 Pydantic 参数模型的工具，Function Calling 与 MCP Server 共享同一份 Schema 与 `execute_tool` 实现：
+
+- **行程与规划**：`plan_trip`、`replace_spot`、`rainy_indoor_swap`、`set_plan_date`
+- **查询与检索**：`query_order`、`search_products`、`search_knowledge`
+- **写工具（受二次确认护栏保护）**：`apply_refund`（额外拦截特价不可退订单）、`create_order`、`apply_invoice`、`change_traveler`
+
+`src/travel_assistant/mcp_server.py` 基于官方 `mcp` 2.x SDK（`MCPServer`），支持 stdio 与 Streamable HTTP，可被 Claude Desktop、Cursor、WorkBuddy 等 MCP 客户端直接挂载：
+
+```bash
+pip install -e ".[server]"
+python -m travel_assistant.mcp_server                      # 默认 stdio
+python -m travel_assistant.mcp_server --http --port 18084  # Streamable HTTP（路径 /mcp）
+```
+
+客户端 `mcpServers` 配置示例（已在仓库虚拟环境执行 `pip install -e ".[server]"`；`command` 也可写该虚拟环境 `python` 解释器的绝对路径。未安装包时需把 `PYTHONPATH` 指向仓库的 `src` 绝对路径）：
+
+```json
+{
+  "mcpServers": {
+    "travelpilot": {
+      "command": "python",
+      "args": ["-m", "travel_assistant.mcp_server"],
+      "env": {
+        "ASSISTANT_MCP_DB": "mcp_local.db"
+      }
+    }
+  }
+}
+```
+
+> MCP 写工具若直接传 `confirmed=true` 会立即执行写操作，因此对外接入建议挂载独立的演示库 `ASSISTANT_MCP_DB`（已默认使用 `mcp_local.db`，与网页版 `assistant_local.db` 隔离）。
+
+### 3. Hybrid RAG 混合检索（BM25 + 本地向量 RRF）
+
+- **召回与融合**：BM25 Top-40 与本地向量余弦 Top-40 通过 **RRF（k=60）** 融合，避免跨尺度分数归一化难题；向量模型为 `BAAI/bge-small-zh-v1.5`（fastembed ONNX 本地推理）。
+- **跨通道采信门控**：同时满足两条通道之一才采信——① 向量余弦 ≥ `0.52`；② 强词面命中（相对 BM25 分数 + 关键词/多词组命中）**且** 向量余弦 ≥ `0.40`（防止开放域噪声仅靠字面撞车被误采信）。
+- **一键开关与降级**：`pip install -e ".[vector]"` 安装向量依赖；在网页「接入设置」开启 **混合检索**，或设置环境变量 `ASSISTANT_HYBRID_SEARCH=1`。默认离线模型目录为 `.vector_cache/models/bge-small-zh-v1.5`，可用 `TP_EMBED_MODEL_DIR` 指定本地模型目录（不配置时首次会自动下载模型）。首次全库编码约 16–20 秒（进程内缓存一次），缓存后单次混合检索平均约 7.5ms；模型不可用时自动回退纯 BM25 并在回复中提示。
+
+### 4. 离线评测基准（真实可复跑）
+
+评测集位于 `evals/`（**144 条**标注意图样本含政策 vs 动作对抗组、**28 条**检索样本含 6 条噪声拒识样本），运行 `python scripts/run_eval.py` 生成 [`docs/eval_report.md`](docs/eval_report.md)：
+
+| 基准指标 | 结果（本地真实运行） |
+| --- | --- |
+| 意图规则路由准确率 / Macro-F1 | **94.4%** / **0.9523**（评测驱动的正则修复前为 66.0% / 0.6851） |
+| 政策咨询误判为任务办理率（Policy → Task） | **0.0%（0/40）**（修复前 10.0%） |
+| 政策询问 vs 办理动作对抗子集准确率 | **89.5%**（修复前 68.4%） |
+| 规则路由单条平均耗时 | **0.009 ms** |
+| 检索 Recall@3：纯 BM25 → Hybrid RAG | 95.5% → **100%** |
+| 检索 MRR / 采信后正确作答率：纯 BM25 → Hybrid RAG | 0.8864 / 81.8% → **0.9545 / 100%** |
+| 噪声拒识率：纯 BM25 → Hybrid RAG | 66.7% → **83.3%** |
+
+> 报告如实披露了剩余误分类样本与噪声误采信边界；需外部 API Key 的 LLM 对比模式在未配 Key 时自动跳过，不编造分数（配好 Key 后可加 `--include-llm-nlu` 复跑）。
+
 ## 原创行程规划模块（travel_planning）
 
 下图是 `travel_planning` 命令行 / Python API 独立规划结果的卡片化展示（规划引擎本身不依赖网页界面）：
@@ -77,9 +150,9 @@ python -m unittest discover -s tests -v
 
 ## 多轮对话与客服模块（travel_assistant，本地可运行）
 
-本仓库还包含独立原创编写的对话客服模块 `src/travel_assistant/`（MIT，纯本地离线规则与 BM25 检索可完整运行，不依赖任何第三方课程代码）：
+本仓库还包含独立原创编写的对话客服模块 `src/travel_assistant/`（MIT，默认离线规则与 BM25 检索可完整运行，不依赖任何第三方课程代码，另支持可选的 Function Calling / MCP / Hybrid RAG 增强）：
 
-- **四类意图分流与多轮记忆**：日常交流、知识问答、业务办理（任务流）、行程规划；会话状态持久化在本地 SQLite。
+- **四类意图分流与多轮记忆**：日常交流、知识问答、业务办理（任务流）、行程规划；会话状态与执行轨迹持久化在本地 SQLite。
 - **流式输出与历史会话栏**：`POST /api/chat/stream`（SSE）支持 OpenAI 兼容接口流式逐字输出（无 LLM 时模板分块流式下发）；页面左侧提供历史会话栏（自动以首条用户消息生成标题，支持点击切换恢复完整气泡与行程看板、删除会话、`localStorage` 记录当前会话刷新不丢，URL 参数 `?sid=<session_id>` 可直达指定会话）。
 - **可追溯知识问答**：基于 BM25（中文二字组 + 非重叠概念匹配）检索原创 FAQ 与开放攻略/时令数据（`travel_public_notes`、`travel_weather`），回答附来源链接与许可证标注；查不到时如实说明不编造。
 - **客服任务流与下单闭环**：订单查询、退款申请（不可退产品拦截、二次确认）、套餐产品筛选、**套餐预订下单闭环**（本地生成新 `TP` 订单 → 查单 → 退款/开票/改人）、**发票申请**（订单→抬头→企业税号，个人抬头免填，税号脱敏）、**修改出行人**（订单→姓名→身份证/护照号，脱敏展示）。政策咨询类问题（如“可以开发票吗”“姓名填错能改吗”）严格走知识库不会误触任务流。

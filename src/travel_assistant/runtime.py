@@ -37,6 +37,8 @@ class RuntimeConfig:
     model: str = "deepseek-flash"
     search_enabled: bool = False
     search_timeout: float = 10.0
+    agent_mode: str = "state_machine"
+    hybrid_search_enabled: bool = False
 
 
 class RuntimeStore:
@@ -59,6 +61,11 @@ class RuntimeStore:
             cfg.llm_enabled = True
         if os.environ.get("ASSISTANT_SEARCH_ENABLED", "").lower() in ("1", "true", "yes"):
             cfg.search_enabled = True
+        env_agent = os.environ.get("ASSISTANT_AGENT_MODE", "").strip().lower()
+        if env_agent in ("state_machine", "function_calling"):
+            cfg.agent_mode = env_agent
+        if os.environ.get("ASSISTANT_HYBRID_SEARCH", "").lower() in ("1", "true", "yes"):
+            cfg.hybrid_search_enabled = True
 
         if self.path.is_file():
             try:
@@ -91,6 +98,8 @@ class RuntimeStore:
         model: str | None = None,
         search_enabled: bool | None = None,
         search_timeout: float | None = None,
+        agent_mode: str | None = None,
+        hybrid_search_enabled: bool | None = None,
         clear_api_key: bool = False,
     ) -> RuntimeConfig:
         with self._lock:
@@ -98,6 +107,10 @@ class RuntimeStore:
                 self._cfg.llm_enabled = bool(llm_enabled)
             if search_enabled is not None:
                 self._cfg.search_enabled = bool(search_enabled)
+            if hybrid_search_enabled is not None:
+                self._cfg.hybrid_search_enabled = bool(hybrid_search_enabled)
+            if agent_mode is not None and agent_mode in ("state_machine", "function_calling"):
+                self._cfg.agent_mode = agent_mode
             if clear_api_key:
                 self._cfg.api_key = ""
             elif api_key is not None and api_key.strip():
@@ -131,6 +144,8 @@ class RuntimeStore:
             "is_local_endpoint": local,
             "search_enabled": cfg.search_enabled,
             "search_timeout": cfg.search_timeout,
+            "agent_mode": cfg.agent_mode,
+            "hybrid_search_enabled": cfg.hybrid_search_enabled,
         }
 
 

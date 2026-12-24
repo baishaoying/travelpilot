@@ -1,0 +1,144 @@
+{"id": "plan_basic-01", "group": "plan_basic", "text": "从上海去成都玩3天，2人预算6000元", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-02", "group": "plan_basic", "text": "帮我规划一下杭州两日游", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-03", "group": "plan_basic", "text": "下个月想带爸妈去北京玩四天", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-04", "group": "plan_basic", "text": "广州周边游有什么路线推荐吗，帮我安排一下行程", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-05", "group": "plan_basic", "text": "深圳出发去厦门玩3天怎么安排", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-06", "group": "plan_basic", "text": "我想去西安玩五天，帮我做个计划", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-07", "group": "plan_basic", "text": "南京三日游行程怎么安排合理", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-08", "group": "plan_basic", "text": "安排一个重庆四天的美食之旅", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-09", "group": "plan_basic", "text": "成都出发去九寨沟玩3天", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-10", "group": "plan_basic", "text": "预算八千块去三亚玩5天，2个人", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-11", "group": "plan_basic", "text": "中秋假期去苏州玩三天怎么规划路线", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_basic-12", "group": "plan_basic", "text": "两个人去大理洱海旅游四天，喜欢拍照和自然风光", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "plan_edit-01", "group": "plan_edit", "text": "把第二天的行程改得轻松一点", "intent": "plan", "flow": null, "has_plan": true}
+{"id": "plan_edit-02", "group": "plan_edit", "text": "第一天太赶了，帮我精简一下", "intent": "plan", "flow": null, "has_plan": true}
+{"id": "plan_edit-03", "group": "plan_edit", "text": "帮我重新排一下这三天的路线", "intent": "plan", "flow": null, "has_plan": true}
+{"id": "plan_edit-04", "group": "plan_edit", "text": "成都行程里再加一个三星堆", "intent": "plan", "flow": null, "has_plan": true}
+{"id": "plan_edit-05", "group": "plan_edit", "text": "把预算降到5000元以内重新规划", "intent": "plan", "flow": null, "has_plan": true}
+{"id": "plan_edit-06", "group": "plan_edit", "text": "第二天不想去博物馆了，换一个", "intent": "plan", "flow": null, "has_plan": true}
+{"id": "knowledge_policy-01", "group": "knowledge_policy", "text": "退款申请提交后多久审核，钱几天能到账？", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-02", "group": "knowledge_policy", "text": "出发前取消行程要收多少手续费？", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-03", "group": "knowledge_policy", "text": "特价票为什么不能退？有相关规定吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-04", "group": "knowledge_policy", "text": "怎么查询我的退款现在审核到哪一步了", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-05", "group": "knowledge_policy", "text": "旅游发票怎么开？发票内容一般写什么？", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-06", "group": "knowledge_policy", "text": "公司报销的发票需要提供纳税人识别号吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-07", "group": "knowledge_policy", "text": "预订人信息填错了可以修改吗？需要什么材料", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-08", "group": "knowledge_policy", "text": "订了票没收到确认短信是怎么回事", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-09", "group": "knowledge_policy", "text": "因为台风航班取消了，酒店能免费取消吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-10", "group": "knowledge_policy", "text": "酒店一般几点办理入住、几点退房", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-11", "group": "knowledge_policy", "text": "可以提前入住或者延迟退房吗，收费吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-12", "group": "knowledge_policy", "text": "带三岁小孩出游怎么收费？要用户口本吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-13", "group": "knowledge_policy", "text": "去博物馆参观需要提前预约吗？周一闭馆吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-14", "group": "knowledge_policy", "text": "去川西高原旅游怎么预防高原反应", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-15", "group": "knowledge_policy", "text": "第一次自由行要准备哪些行李物品", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-16", "group": "knowledge_policy", "text": "国庆节去热门城市玩怎么避开人挤人", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-17", "group": "knowledge_policy", "text": "旅途中吃坏肚子拉肚子了应该怎么办", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-18", "group": "knowledge_policy", "text": "坐高铁把身份证落在家里了怎么坐车", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-19", "group": "knowledge_policy", "text": "你们平台的人工客服几点上班？电话多少", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-20", "group": "knowledge_policy", "text": "套餐报价里都包含哪些费用，有没有强制购物", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-21", "group": "knowledge_policy", "text": "去成都玩有什么必看的景点和避坑建议", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_policy-22", "group": "knowledge_policy", "text": "成都十一月气候怎么样，穿什么衣服合适", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "task_order_query-01", "group": "task_order_query", "text": "帮我查一下订单 TP2026001", "intent": "task", "flow": "order_query", "has_plan": false}
+{"id": "task_order_query-02", "group": "task_order_query", "text": "查订单", "intent": "task", "flow": "order_query", "has_plan": false}
+{"id": "task_order_query-03", "group": "task_order_query", "text": "我想看看我订了哪些产品", "intent": "task", "flow": "order_query", "has_plan": false}
+{"id": "task_order_query-04", "group": "task_order_query", "text": "TP2026002 现在是什么状态", "intent": "task", "flow": "order_query", "has_plan": false}
+{"id": "task_order_query-05", "group": "task_order_query", "text": "把全部订单列表列出来给我看看", "intent": "task", "flow": "order_query", "has_plan": false}
+{"id": "task_order_query-06", "group": "task_order_query", "text": "查一下我上个月付款的那个订单", "intent": "task", "flow": "order_query", "has_plan": false}
+{"id": "task_refund-01", "group": "task_refund", "text": "我要申请退款，订单是 TP2026001", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "task_refund-02", "group": "task_refund", "text": "我要退款", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "task_refund-03", "group": "task_refund", "text": "这个行程去不了了，帮我退掉吧", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "task_refund-04", "group": "task_refund", "text": "帮我办理 TP2026003 的退票", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "task_refund-05", "group": "task_refund", "text": "申请把这笔订单的钱退回来", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "task_refund-06", "group": "task_refund", "text": "订单不想要了，怎么给我办退单", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "task_product_consult-01", "group": "task_product_consult", "text": "推荐一下成都的旅游套餐", "intent": "task", "flow": "product_consult", "has_plan": false}
+{"id": "task_product_consult-02", "group": "task_product_consult", "text": "有没有一千五以内的杭州周边游套餐", "intent": "task", "flow": "product_consult", "has_plan": false}
+{"id": "task_product_consult-03", "group": "task_product_consult", "text": "我想看看你们有哪些三亚的跟团产品", "intent": "task", "flow": "product_consult", "has_plan": false}
+{"id": "task_product_consult-04", "group": "task_product_consult", "text": "成都三日游有什么产品可以报", "intent": "task", "flow": "product_consult", "has_plan": false}
+{"id": "task_product_consult-05", "group": "task_product_consult", "text": "预算两千块左右有什么推荐线路", "intent": "task", "flow": "product_consult", "has_plan": false}
+{"id": "task_product_consult-06", "group": "task_product_consult", "text": "给我介绍一下你们卖的自由行套餐", "intent": "task", "flow": "product_consult", "has_plan": false}
+{"id": "task_order_create-01", "group": "task_order_create", "text": "我要预订 PKG-1001", "intent": "task", "flow": "order_create", "has_plan": false}
+{"id": "task_order_create-02", "group": "task_order_create", "text": "帮我订这个套餐", "intent": "task", "flow": "order_create", "has_plan": false}
+{"id": "task_order_create-03", "group": "task_order_create", "text": "下单订一份 PKG-1003，两个人", "intent": "task", "flow": "order_create", "has_plan": false}
+{"id": "task_order_create-04", "group": "task_order_create", "text": "我要买那个成都三日游的套餐", "intent": "task", "flow": "order_create", "has_plan": false}
+{"id": "task_order_create-05", "group": "task_order_create", "text": "帮我预定一份三亚五日游的产品", "intent": "task", "flow": "order_create", "has_plan": false}
+{"id": "task_order_create-06", "group": "task_order_create", "text": "我想下单订一个北京四日套餐", "intent": "task", "flow": "order_create", "has_plan": false}
+{"id": "task_invoice-01", "group": "task_invoice", "text": "帮我开发票", "intent": "task", "flow": "invoice_apply", "has_plan": false}
+{"id": "task_invoice-02", "group": "task_invoice", "text": "我要开票", "intent": "task", "flow": "invoice_apply", "has_plan": false}
+{"id": "task_invoice-03", "group": "task_invoice", "text": "麻烦给我的订单开张发票", "intent": "task", "flow": "invoice_apply", "has_plan": false}
+{"id": "task_invoice-04", "group": "task_invoice", "text": "订单 TP2026002 帮我申请一张发票", "intent": "task", "flow": "invoice_apply", "has_plan": false}
+{"id": "task_invoice-05", "group": "task_invoice", "text": "帮我申请开具增值税发票", "intent": "task", "flow": "invoice_apply", "has_plan": false}
+{"id": "task_invoice-06", "group": "task_invoice", "text": "这单帮我开一下报销凭证发票", "intent": "task", "flow": "invoice_apply", "has_plan": false}
+{"id": "task_traveler-01", "group": "task_traveler", "text": "我要修改出行人", "intent": "task", "flow": "change_traveler", "has_plan": false}
+{"id": "task_traveler-02", "group": "task_traveler", "text": "帮我改一下订单 TP2026002 的出行人", "intent": "task", "flow": "change_traveler", "has_plan": false}
+{"id": "task_traveler-03", "group": "task_traveler", "text": "把 TP2026002 的旅客名字换成王小明", "intent": "task", "flow": "change_traveler", "has_plan": false}
+{"id": "task_traveler-04", "group": "task_traveler", "text": "同行的人临时换了一个，帮我改一下名单", "intent": "task", "flow": "change_traveler", "has_plan": false}
+{"id": "task_traveler-05", "group": "task_traveler", "text": "我想把出行人改成张伟", "intent": "task", "flow": "change_traveler", "has_plan": false}
+{"id": "task_traveler-06", "group": "task_traveler", "text": "帮我更换这个订单的乘机人姓名", "intent": "task", "flow": "change_traveler", "has_plan": false}
+{"id": "chitchat-01", "group": "chitchat", "text": "你好", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-02", "group": "chitchat", "text": "早上好呀", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-03", "group": "chitchat", "text": "你是谁？", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-04", "group": "chitchat", "text": "谢谢你的帮助", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-05", "group": "chitchat", "text": "太感谢了，辛苦啦", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-06", "group": "chitchat", "text": "再见", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-07", "group": "chitchat", "text": "拜拜", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-08", "group": "chitchat", "text": "今天天气真不错，心情很好", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-09", "group": "chitchat", "text": "哈哈好的", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-10", "group": "chitchat", "text": "嗯嗯我知道了", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-11", "group": "chitchat", "text": "晚安，明天再聊", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-12", "group": "chitchat", "text": "你好呀，在不在", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-13", "group": "chitchat", "text": "ok 收到", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-14", "group": "chitchat", "text": "好的谢谢", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-15", "group": "chitchat", "text": "随便聊聊吧", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-16", "group": "chitchat", "text": "你会做什么呀", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-17", "group": "chitchat", "text": "你叫什么名字", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-18", "group": "chitchat", "text": "周末心情不错", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-19", "group": "chitchat", "text": "哈哈那行吧", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-20", "group": "chitchat", "text": "没事，我先想想", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-21", "group": "chitchat", "text": "多谢啦", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-22", "group": "chitchat", "text": "回头再说", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-23", "group": "chitchat", "text": "辛苦了", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat-24", "group": "chitchat", "text": "嗨", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "adv_policy_q-01", "group": "adv_policy_vs_action", "adversarial": true, "text": "可以帮我开发票吗，政策允许吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "adv_action-01", "group": "adv_policy_vs_action", "adversarial": true, "text": "帮我开发票", "intent": "task", "flow": "invoice_apply", "has_plan": false}
+{"id": "adv_policy_q-02", "group": "adv_policy_vs_action", "adversarial": true, "text": "退款一般几天能到账呀", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "adv_action-02", "group": "adv_policy_vs_action", "adversarial": true, "text": "麻烦直接帮我退款", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "adv_policy_q-03", "group": "adv_policy_vs_action", "adversarial": true, "text": "姓名填错了能改吗？规定是什么", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "adv_action-03", "group": "adv_policy_vs_action", "adversarial": true, "text": "帮我把订单姓名改成李娜", "intent": "task", "flow": "change_traveler", "has_plan": false}
+{"id": "adv_policy_q-04", "group": "adv_policy_vs_action", "adversarial": true, "text": "改签政策是什么？要收费吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "adv_action-04", "group": "adv_policy_vs_action", "adversarial": true, "text": "我要申请退改签手续费那个订单，帮我退款", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "adv_policy_q-05", "group": "adv_policy_vs_action", "adversarial": true, "text": "预订套餐需要提前几天？", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "adv_action-05", "group": "adv_policy_vs_action", "adversarial": true, "text": "帮我预订 PKG-1005 套餐", "intent": "task", "flow": "order_create", "has_plan": false}
+{"id": "adv_policy_q-06", "group": "adv_policy_vs_action", "adversarial": true, "text": "订单状态有哪些？退款审核中要多久", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "adv_action-06", "group": "adv_policy_vs_action", "adversarial": true, "text": "帮我查一下订单 TP2026004 的状态", "intent": "task", "flow": "order_query", "has_plan": false}
+{"id": "adv_policy_q-07", "group": "adv_policy_vs_action", "adversarial": true, "text": "儿童票购买政策是怎么规定的？", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "adv_action-07", "group": "adv_policy_vs_action", "adversarial": true, "text": "推荐成都适合小孩的旅游套餐", "intent": "task", "flow": "product_consult", "has_plan": false}
+{"id": "adv_policy_q-08", "group": "adv_policy_vs_action", "adversarial": true, "text": "改出行人需要身份证原件吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "adv_action-08", "group": "adv_policy_vs_action", "adversarial": true, "text": "我要修改订单上的身份证和出行人信息，帮我办理", "intent": "task", "flow": "change_traveler", "has_plan": false}
+{"id": "extra_plan-x01", "group": "extra_plan", "text": "国庆带老婆孩子去青岛玩5天，预算一万二", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "extra_plan-x02", "group": "extra_plan", "text": "苏州园林和周边古镇三天两夜怎么安排行程", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "extra_plan-x03", "group": "extra_plan", "text": "求一份厦门四日游详细攻略路线", "intent": "plan", "flow": null, "has_plan": false}
+{"id": "extra_plan-x04", "group": "extra_plan", "text": "第三天行程太满了，节奏放慢一点", "intent": "plan", "flow": null, "has_plan": true}
+{"id": "extra_plan-x05", "group": "extra_plan", "text": "帮我把酒店升级成舒适型，整体预算往上调一点", "intent": "plan", "flow": null, "has_plan": true}
+{"id": "extra_task-x06", "group": "extra_task", "text": "帮我看看我名下有哪几笔订单", "intent": "task", "flow": "order_query", "has_plan": false}
+{"id": "extra_task-x07", "group": "extra_task", "text": "订单 TP2026003 现在进行到哪一步了", "intent": "task", "flow": "order_query", "has_plan": false}
+{"id": "extra_task-x08", "group": "extra_task", "text": "这个团我不去了，帮我退订", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "extra_task-x09", "group": "extra_task", "text": "退掉订单号 TP2026001", "intent": "task", "flow": "refund_apply", "has_plan": false}
+{"id": "extra_task-x10", "group": "extra_task", "text": "麻烦给这笔订单开一张电子发票", "intent": "task", "flow": "invoice_apply", "has_plan": false}
+{"id": "extra_task-x11", "group": "extra_task", "text": "我报销要用，帮我把票开出来", "intent": "task", "flow": "invoice_apply", "has_plan": false}
+{"id": "extra_task-x12", "group": "extra_task", "text": "把订单上的乘客姓名改成李思明", "intent": "task", "flow": "change_traveler", "has_plan": false}
+{"id": "extra_task-x13", "group": "extra_task", "text": "有没有适合老年人的云南跟团游线路", "intent": "task", "flow": "product_consult", "has_plan": false}
+{"id": "extra_task-x14", "group": "extra_task", "text": "帮我下单购买 PKG-1002 这个套餐", "intent": "task", "flow": "order_create", "has_plan": false}
+{"id": "knowledge_extra-x15", "group": "knowledge_extra", "text": "高原反应一般提前吃什么药可以预防", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_extra-x16", "group": "knowledge_extra", "text": "特价机票买了以后到底能不能退", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_extra-x17", "group": "knowledge_extra", "text": "酒店退房最迟可以到下午几点", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_extra-x18", "group": "knowledge_extra", "text": "电子发票开错了抬头还能重开吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_extra-x19", "group": "knowledge_extra", "text": "去西藏旅游行李里不能带哪些东西", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_extra-x20", "group": "knowledge_extra", "text": "北京故宫门票需要提前在网上预约吗", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_extra-x21", "group": "knowledge_extra", "text": "成都春熙路附近有什么地道小吃", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "knowledge_extra-x22", "group": "knowledge_extra", "text": "黄山十月份去冷不冷，要穿什么衣服", "intent": "knowledge", "flow": null, "has_plan": false}
+{"id": "chitchat_extra-x23", "group": "chitchat_extra", "text": "哈喽呀，在不在呢", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat_extra-x24", "group": "chitchat_extra", "text": "你太棒了，多谢多谢", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "chitchat_extra-x25", "group": "chitchat_extra", "text": "晚安，明天再找你聊", "intent": "chitchat", "flow": null, "has_plan": false}
+{"id": "adv_policy_vs_action-x26", "group": "adv_policy_vs_action", "text": "发票开具之后发现信息错了能换吗", "intent": "knowledge", "flow": null, "has_plan": false, "adversarial": true}
+{"id": "adv_policy_vs_action-x27", "group": "adv_policy_vs_action", "text": "别跟我说规则了，直接帮我把发票开出来", "intent": "task", "flow": "invoice_apply", "has_plan": false, "adversarial": true}
+{"id": "adv_policy_vs_action-x28", "group": "adv_policy_vs_action", "text": "退款要扣手续费的政策具体是怎么算的", "intent": "knowledge", "flow": null, "has_plan": false, "adversarial": true}

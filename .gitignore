@@ -4,6 +4,12 @@ __pycache__/
 .env
 .dataset_cache/
 .vector_cache/
+.cache/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
 *.db
 *.sqlite*
 .DS_Store

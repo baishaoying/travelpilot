@@ -1,10 +1,13 @@
-TravelPilot Open Datasets — Licensing Notice
-=============================================
+TravelPilot — Code and Open Datasets Licensing Notice
+=====================================================
 
-This repository is a collection of independent datasets and does NOT apply a
-single license to all files. Each directory / record is made available under the
-license stated in its DATASET_CARD.md (or per-record `license` field) and the
-original upstream license. Nothing in this repository overrides upstream terms.
+Source code (src/, tests/, scripts/, pyproject.toml) is original code released
+under the MIT License. See the LICENSE-MIT file for the full MIT license text.
+
+Datasets under datasets/ and open_corpus/ are independent works and do NOT fall
+under MIT. Each directory / record is made available under the license stated
+in its DATASET_CARD.md (or per-record `license` field) and the original upstream
+license. Nothing in this repository overrides upstream terms.
 
 Per-component terms:
 

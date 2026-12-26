@@ -235,12 +235,45 @@ def run_function_calling_turn(
         )
         ms = round((time.perf_counter() - t0) * 1000, 1)
         if resp is None:
+            if round_idx == 0:
+                trace.add(
+                    "fallback",
+                    f"第 {round_idx + 1} 轮 Function Calling 请求无响应或接口不支持 tools 参数，回退状态机模式",
+                    latency_ms=ms,
+                )
+                return None
+            # Mid-loop failure after tools already ran: keep the collected tool outputs
+            # and summarize them instead of restarting in the state machine.
             trace.add(
                 "fallback",
-                f"第 {round_idx + 1} 轮 Function Calling 请求无响应或接口不支持 tools 参数，回退状态机模式",
+                f"第 {round_idx + 1} 轮 FC 请求失败，保留已获取的工具结果进行收尾总结（不重复执行工具）",
                 latency_ms=ms,
             )
-            return None
+            final_messages = messages + [
+                {
+                    "role": "system",
+                    "content": (
+                        "后续模型调用暂时不可用。请仅根据以上已经返回的工具结果直接总结回答用户，"
+                        "不要再请求调用工具；未完成的步骤如实说明。"
+                    ),
+                }
+            ]
+            parts: list[str] = []
+            for piece in chat_completion_messages_stream(
+                final_messages,
+                timeout=45.0,
+                api_key=cfg.api_key,
+                base_url=cfg.base_url,
+                model=cfg.model,
+            ):
+                parts.append(piece)
+                if on_token is not None:
+                    on_token(piece)
+            ctx.plan = tctx.current_plan
+            summary_text = "".join(parts).strip() or _fallback_text_from_extra(
+                extra, tool_summaries
+            )
+            return build_reply(summary_text)
 
         calls = resp["tool_calls"]
         if not calls:

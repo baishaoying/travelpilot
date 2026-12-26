@@ -54,8 +54,19 @@ class DialogueEngine:
         with self._session_locks_guard:
             return self._session_locks.setdefault(session_id, threading.RLock())
 
+    def session_lock(self, session_id: str) -> threading.RLock:
+        """Return the per-session RLock shared by chat turns and session writes."""
+        return self._lock_for(session_id)
+
     def reset(self, session_id: str) -> None:
-        self.storage.reset_session(session_id)
+        """Delete session state under its lock so an in-flight turn cannot re-create it."""
+        with self._lock_for(session_id):
+            self.storage.reset_session(session_id)
+
+    def update_plan(self, session_id: str, plan: dict[str, Any]) -> bool:
+        """Atomically update only `plan` under the session lock (never full-snapshot overwrite)."""
+        with self._lock_for(session_id):
+            return self.storage.update_session_plan(session_id, plan)
 
     def handle_stream(self, session_id: str, text: str) -> Iterator[dict[str, Any]]:
         """Yield streaming delta events followed by a final structured event."""

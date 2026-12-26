@@ -28,7 +28,18 @@ class Storage:
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=30)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
         return conn
+
+    @staticmethod
+    def _history_summary(history: list[dict[str, Any]]) -> tuple[str, int]:
+        first_user = next(
+            (str(m["text"]) for m in history if m.get("role") == "user" and m.get("text")),
+            "",
+        )
+        title = first_user if len(first_user) <= 20 else first_user[:19] + "…"
+        return title, len(history)
 
     def _init_schema(self) -> None:
         with _LOCK, contextlib.closing(self._connect()) as conn, conn:
@@ -38,6 +49,25 @@ class Storage:
                 " state_json TEXT NOT NULL,"
                 " updated_at TEXT NOT NULL)"
             )
+            scols = {r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+            if "title" not in scols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+            if "message_count" not in scols:
+                conn.execute(
+                    "ALTER TABLE sessions ADD COLUMN message_count INTEGER NOT NULL DEFAULT 0"
+                )
+            for r in conn.execute(
+                "SELECT session_id, state_json FROM sessions WHERE title = ''"
+            ).fetchall():
+                try:
+                    hist = json.loads(r["state_json"]).get("history") or []
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                title, mcount = self._history_summary(hist)
+                conn.execute(
+                    "UPDATE sessions SET title = ?, message_count = ? WHERE session_id = ?",
+                    (title, mcount, r["session_id"]),
+                )
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS orders ("
                 " order_id TEXT PRIMARY KEY,"
@@ -92,6 +122,17 @@ class Storage:
                         for o in ORDERS
                     ],
                 )
+        # Separate committed transaction so a legacy DB with pre-existing duplicate
+        # refunds still opens cleanly (conditional UPDATEs still block new duplicates).
+        with (
+            contextlib.suppress(sqlite3.IntegrityError),
+            contextlib.closing(self._connect()) as conn,
+            conn,
+        ):
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ux_refunds_active_order"
+                " ON refunds(order_id) WHERE status IN ('退款审核中', '已退款')"
+            )
 
     def load_session(self, session_id: str) -> SessionContext:
         with _LOCK, contextlib.closing(self._connect()) as conn, conn:
@@ -108,14 +149,52 @@ class Storage:
     def save_session(self, ctx: SessionContext) -> None:
         ctx.history = ctx.history[-60:]
         payload = json.dumps(ctx.to_dict(), ensure_ascii=False, default=str)
+        title, mcount = self._history_summary(ctx.history)
         now = datetime.now().isoformat(timespec="microseconds")
         with _LOCK, contextlib.closing(self._connect()) as conn, conn:
             conn.execute(
-                "INSERT INTO sessions (session_id, state_json, updated_at) VALUES (?,?,?) "
+                "INSERT INTO sessions (session_id, state_json, updated_at, title, message_count)"
+                " VALUES (?,?,?,?,?) "
                 "ON CONFLICT(session_id) DO UPDATE SET state_json=excluded.state_json,"
-                " updated_at=excluded.updated_at",
-                (ctx.session_id, payload, now),
+                " updated_at=excluded.updated_at, title=excluded.title,"
+                " message_count=excluded.message_count",
+                (ctx.session_id, payload, now, title, mcount),
             )
+
+    def update_session_plan(self, session_id: str, plan: dict[str, Any]) -> bool:
+        """Merge a new `plan` into the latest persisted session state atomically.
+
+        Unlike `save_session` (full-snapshot last-writer-wins), this re-reads the row
+        inside `BEGIN IMMEDIATE` and only replaces `state["plan"]`, preserving newer
+        `history` / `pending_action` / task fields and never recreating a deleted row.
+        Returns False when the session does not exist in the database.
+        """
+        now = datetime.now().isoformat(timespec="microseconds")
+        with _LOCK:
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)
+                ).fetchone()
+                if not row:
+                    conn.rollback()
+                    return False
+                state = json.loads(row["state_json"])
+                if not isinstance(state, dict):
+                    state = {}
+                state["plan"] = plan
+                conn.execute(
+                    "UPDATE sessions SET state_json = ?, updated_at = ? WHERE session_id = ?",
+                    (json.dumps(state, ensure_ascii=False, default=str), now, session_id),
+                )
+                conn.commit()
+                return True
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
 
     def consume_pending_action(
         self, session_id: str, action_id: str | None = None
@@ -162,34 +241,27 @@ class Storage:
             conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
 
     def list_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
-        """Return non-empty conversation summaries, newest updated first."""
+        """Return non-empty conversation summaries, newest updated first.
+
+        Reads precomputed title/message_count columns instead of deserializing
+        every session's full JSON state blob.
+        """
         with _LOCK, contextlib.closing(self._connect()) as conn, conn:
             rows = conn.execute(
-                "SELECT session_id, state_json, updated_at FROM sessions"
+                "SELECT session_id, title, message_count, updated_at FROM sessions"
+                " WHERE title != ''"
                 " ORDER BY updated_at DESC, rowid DESC LIMIT ?",
-                (limit * 3,),
+                (limit,),
             ).fetchall()
-        out: list[dict[str, Any]] = []
-        for row in rows:
-            try:
-                ctx = SessionContext.from_dict(json.loads(row["state_json"]))
-            except (ValueError, TypeError):
-                continue
-            first_user = next((m["text"] for m in ctx.history if m.get("role") == "user"), "")
-            if not first_user:
-                continue
-            title = first_user if len(first_user) <= 20 else first_user[:19] + "…"
-            out.append(
-                {
-                    "session_id": row["session_id"],
-                    "title": title,
-                    "updated_at": row["updated_at"],
-                    "message_count": len(ctx.history),
-                }
-            )
-            if len(out) >= limit:
-                break
-        return out
+        return [
+            {
+                "session_id": r["session_id"],
+                "title": r["title"],
+                "updated_at": r["updated_at"],
+                "message_count": int(r["message_count"]),
+            }
+            for r in rows
+        ]
 
     def session_detail(self, session_id: str) -> dict[str, Any] | None:
         with _LOCK, contextlib.closing(self._connect()) as conn, conn:
@@ -232,38 +304,70 @@ class Storage:
         return [self._public_order(dict(r)) for r in rows]
 
     def apply_refund(self, order_id: str) -> dict[str, Any]:
-        """Record a simulated refund locally and mark the demo order refunded."""
-        order = self.get_order(order_id)
-        if not order:
-            raise ValueError(f"未找到订单 {order_id}")
-        if order["status"] in ("已退款", "退款审核中"):
-            raise ValueError(f"订单 {order_id} 当前状态为「{order['status']}」，请勿重复提交退款")
+        """Atomically record a simulated refund and mark the order refunded.
+
+        Everything runs inside a single `BEGIN IMMEDIATE` transaction with a
+        conditional status UPDATE, so concurrent callers from different sessions
+        or processes cannot both pass a stale pre-check and double-refund.
+        """
         now = datetime.now()
         refund_id = "RF" + now.strftime("%Y%m%d%H%M%S") + uuid.uuid4().hex[:4].upper()
         arrival_end = (now + timedelta(days=7)).strftime("%Y-%m-%d")
         arrival_start = (now + timedelta(days=3)).strftime("%Y-%m-%d")
+        expected = f"{arrival_start} 至 {arrival_end}"
         status = "退款审核中"
         created_at = now.strftime("%Y-%m-%d %H:%M:%S")
-        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
-            conn.execute(
-                "INSERT INTO refunds VALUES (?,?,?,?,?,?)",
-                (
-                    refund_id,
-                    order_id,
-                    order["amount"],
-                    status,
-                    f"{arrival_start} 至 {arrival_end}",
-                    created_at,
-                ),
-            )
-            conn.execute("UPDATE orders SET status = ? WHERE order_id = ?", (status, order_id))
-        updated = self.get_order(order_id) or order
+        with _LOCK:
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT * FROM orders WHERE UPPER(order_id) = UPPER(?)", (order_id.strip(),)
+                ).fetchone()
+                if not row:
+                    conn.rollback()
+                    raise ValueError(f"未找到订单 {order_id}")
+                current = dict(row)
+                if current["status"] in ("已退款", "退款审核中"):
+                    conn.rollback()
+                    raise ValueError(
+                        f"订单 {current['order_id']} 当前状态为「{current['status']}」，请勿重复提交退款"
+                    )
+                cur = conn.execute(
+                    "UPDATE orders SET status = ? WHERE order_id = ?"
+                    " AND status NOT IN ('已退款', '退款审核中')",
+                    (status, current["order_id"]),
+                )
+                if cur.rowcount != 1:
+                    conn.rollback()
+                    raise ValueError(f"订单 {current['order_id']} 状态已变化，请勿重复提交退款")
+                conn.execute(
+                    "INSERT INTO refunds VALUES (?,?,?,?,?,?)",
+                    (
+                        refund_id,
+                        current["order_id"],
+                        current["amount"],
+                        status,
+                        expected,
+                        created_at,
+                    ),
+                )
+                conn.commit()
+            except sqlite3.IntegrityError as exc:
+                conn.rollback()
+                raise ValueError(f"订单 {order_id} 已存在有效退款申请，请勿重复提交") from exc
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
+        updated = self.get_order(current["order_id"]) or current
         return {
             "refund_id": refund_id,
-            "order_id": order_id,
-            "amount": order["amount"],
+            "order_id": current["order_id"],
+            "amount": current["amount"],
             "status": status,
-            "expected_arrival": f"{arrival_start} 至 {arrival_end}",
+            "expected_arrival": expected,
             "order": updated,
         }
 
@@ -316,17 +420,7 @@ class Storage:
         return dict(row) if row else None
 
     def apply_invoice(self, order_id: str, title: str, tax_no: str = "") -> dict[str, Any]:
-        """Record a simulated invoice request locally."""
-        order = self.get_order(order_id)
-        if not order:
-            raise ValueError(f"未找到订单 {order_id}")
-        if order["status"] in ("已退款", "退款审核中"):
-            raise ValueError(f"订单当前状态为「{order['status']}」，退款中或已退款订单不可开票")
-        existing = self.get_invoice_for_order(order["order_id"])
-        if existing:
-            raise ValueError(
-                f"该订单已提交过发票申请（申请单号 {existing['invoice_id']}），请勿重复提交"
-            )
+        """Record a simulated invoice request atomically (no cross-session duplicates)."""
         clean_title = title.strip()
         clean_tax = tax_no.strip().upper()
         if clean_title != "个人" and not clean_tax:
@@ -335,19 +429,49 @@ class Storage:
         invoice_id = "INV" + now.strftime("%Y%m%d%H%M%S") + uuid.uuid4().hex[:3].upper()
         status = "开票申请已受理（演示）"
         created_at = now.strftime("%Y-%m-%d %H:%M:%S")
-        with _LOCK, contextlib.closing(self._connect()) as conn, conn:
-            conn.execute(
-                "INSERT INTO invoices VALUES (?,?,?,?,?,?,?)",
-                (
-                    invoice_id,
-                    order["order_id"],
-                    clean_title,
-                    clean_tax,
-                    int(order["amount"]),
-                    status,
-                    created_at,
-                ),
-            )
+        with _LOCK:
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT * FROM orders WHERE UPPER(order_id) = UPPER(?)", (order_id.strip(),)
+                ).fetchone()
+                if not row:
+                    conn.rollback()
+                    raise ValueError(f"未找到订单 {order_id}")
+                order = dict(row)
+                if order["status"] in ("已退款", "退款审核中"):
+                    conn.rollback()
+                    raise ValueError(
+                        f"订单当前状态为「{order['status']}」，退款中或已退款订单不可开票"
+                    )
+                existing = conn.execute(
+                    "SELECT * FROM invoices WHERE order_id = ? ORDER BY created_at DESC LIMIT 1",
+                    (order["order_id"],),
+                ).fetchone()
+                if existing:
+                    conn.rollback()
+                    raise ValueError(
+                        f"该订单已提交过发票申请（申请单号 {existing['invoice_id']}），请勿重复提交"
+                    )
+                conn.execute(
+                    "INSERT INTO invoices VALUES (?,?,?,?,?,?,?)",
+                    (
+                        invoice_id,
+                        order["order_id"],
+                        clean_title,
+                        clean_tax,
+                        int(order["amount"]),
+                        status,
+                        created_at,
+                    ),
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
         return {
             "invoice_id": invoice_id,
             "order_id": order["order_id"],
@@ -366,10 +490,13 @@ class Storage:
         if order["status"] != "待出行":
             raise ValueError(f"当前状态为「{order['status']}」，仅「待出行」订单支持自助修改出行人")
         with _LOCK, contextlib.closing(self._connect()) as conn, conn:
-            conn.execute(
-                "UPDATE orders SET user_name = ?, traveler_id = ? WHERE order_id = ?",
+            cur = conn.execute(
+                "UPDATE orders SET user_name = ?, traveler_id = ? WHERE order_id = ?"
+                " AND status = '待出行'",
                 (new_name.strip(), traveler_id.strip().upper(), order["order_id"]),
             )
+            if cur.rowcount != 1:
+                raise ValueError("订单状态已变化，仅「待出行」订单支持自助修改出行人")
         updated = self.get_order(order_id) or order
         updated["traveler_id_masked"] = mask_id_number(updated.get("traveler_id", ""))
         updated.pop("traveler_id", None)

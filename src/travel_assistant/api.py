@@ -7,7 +7,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from travel_assistant.dialogue import DialogueEngine
 from travel_assistant.llm import chat_completion
@@ -29,18 +29,18 @@ def get_engine() -> DialogueEngine:
 
 
 class ChatBody(BaseModel):
-    session_id: str = "web_default"
-    text: str
+    session_id: str = Field(default="web_default", max_length=64)
+    text: str = Field(default="", max_length=2000)
 
 
 class SessionBody(BaseModel):
-    session_id: str = "web_default"
+    session_id: str = Field(default="web_default", max_length=64)
 
 
 class SpotActionBody(BaseModel):
-    session_id: str = "web_default"
+    session_id: str = Field(default="web_default", max_length=64)
     day_number: int
-    spot_name: str
+    spot_name: str = Field(max_length=200)
     lock: bool = False
 
 
@@ -63,16 +63,16 @@ class TestLlmBody(BaseModel):
 
 
 class PlanDateBody(BaseModel):
-    session_id: str = "web_default"
-    start_date: str
+    session_id: str = Field(default="web_default", max_length=64)
+    start_date: str = Field(max_length=32)
 
 
 class PlanSessionBody(BaseModel):
-    session_id: str = "web_default"
+    session_id: str = Field(default="web_default", max_length=64)
 
 
 class RainyBody(BaseModel):
-    session_id: str = "web_default"
+    session_id: str = Field(default="web_default", max_length=64)
     day_number: int | None = None
 
 
@@ -122,6 +122,9 @@ def update_settings(body: SettingsBody) -> dict:
         hybrid_search_enabled=body.hybrid_search_enabled,
         clear_api_key=body.clear_api_key,
     )
+    from travel_assistant.llm import reset_llm_circuit_breakers
+
+    reset_llm_circuit_breakers()
     return get_runtime().public_dict()
 
 
@@ -141,6 +144,7 @@ def test_llm(body: TestLlmBody) -> dict:
         api_key=api_key,
         base_url=base,
         model=model,
+        bypass_circuit=True,
     )
     ms = round((time.perf_counter() - t0) * 1000)
     if reply:
@@ -221,7 +225,7 @@ def get_session(session_id: str) -> dict:
 
 @app.delete("/api/sessions/{session_id}")
 def delete_session(session_id: str) -> dict:
-    get_engine().storage.reset_session(session_id)
+    get_engine().reset(session_id)
     return {"status": "ok", "deleted": session_id}
 
 
@@ -236,21 +240,21 @@ def plan_replace(body: SpotActionBody) -> dict:
     from travel_planning import replace_spot_in_plan
 
     eng = get_engine()
-    ctx = eng.storage.load_session(body.session_id)
-    if not ctx.plan or ctx.plan.get("status") != "ok":
-        raise HTTPException(status_code=400, detail="当前还没有可调整的行程，请先生成行程。")
-    try:
-        new_plan = replace_spot_in_plan(
-            ctx.plan,
-            body.day_number,
-            body.spot_name,
-            ctx.plan.get("request") or {},
-            allow_network=False,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    ctx.plan = new_plan
-    eng.storage.save_session(ctx)
+    with eng.session_lock(body.session_id):
+        ctx = eng.storage.load_session(body.session_id)
+        if not ctx.plan or ctx.plan.get("status") != "ok":
+            raise HTTPException(status_code=400, detail="当前还没有可调整的行程，请先生成行程。")
+        try:
+            new_plan = replace_spot_in_plan(
+                ctx.plan,
+                body.day_number,
+                body.spot_name,
+                ctx.plan.get("request") or {},
+                allow_network=False,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        eng.storage.update_session_plan(body.session_id, new_plan)
     le = new_plan.get("last_edit") or {}
     text = (
         f"已在行程看板完成单点替换：第 {le.get('day', body.day_number)} 天「{le.get('from', body.spot_name)}」"
@@ -264,27 +268,27 @@ def plan_lock(body: SpotActionBody) -> dict:
     from travel_planning import TripRequest, plan_trip
 
     eng = get_engine()
-    ctx = eng.storage.load_session(body.session_id)
-    if not ctx.plan or ctx.plan.get("status") != "ok":
-        raise HTTPException(status_code=400, detail="当前还没有可调整的行程，请先生成行程。")
-    req = dict(ctx.plan.get("request") or {})
-    locked = list(req.get("locked_spots") or [])
-    locked_days = dict(req.get("locked_days") or {})
-    if body.lock:
-        if body.spot_name not in locked:
-            locked.append(body.spot_name)
-        locked_days[body.spot_name] = int(body.day_number)
-    else:
-        locked = [n for n in locked if n != body.spot_name]
-        locked_days.pop(body.spot_name, None)
-    req["locked_spots"] = locked
-    req["locked_days"] = locked_days
-    try:
-        new_plan = plan_trip(TripRequest.model_validate(req), allow_network=False)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    ctx.plan = new_plan
-    eng.storage.save_session(ctx)
+    with eng.session_lock(body.session_id):
+        ctx = eng.storage.load_session(body.session_id)
+        if not ctx.plan or ctx.plan.get("status") != "ok":
+            raise HTTPException(status_code=400, detail="当前还没有可调整的行程，请先生成行程。")
+        req = dict(ctx.plan.get("request") or {})
+        locked = list(req.get("locked_spots") or [])
+        locked_days = dict(req.get("locked_days") or {})
+        if body.lock:
+            if body.spot_name not in locked:
+                locked.append(body.spot_name)
+            locked_days[body.spot_name] = int(body.day_number)
+        else:
+            locked = [n for n in locked if n != body.spot_name]
+            locked_days.pop(body.spot_name, None)
+        req["locked_spots"] = locked
+        req["locked_days"] = locked_days
+        try:
+            new_plan = plan_trip(TripRequest.model_validate(req), allow_network=False)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        eng.storage.update_session_plan(body.session_id, new_plan)
     verb = "锁定" if body.lock else "解锁"
     text = f"已在行程看板{verb}「{body.spot_name}」，并重新核算了后续安排（当前锁定：{('、'.join(locked)) or '无'}）。"
     return {"plan": new_plan, "text": text}
@@ -298,10 +302,7 @@ def _load_ok_plan(session_id: str) -> dict:
 
 
 def _save_session_plan(session_id: str, plan: dict) -> None:
-    eng = get_engine()
-    ctx = eng.storage.load_session(session_id)
-    ctx.plan = plan
-    eng.storage.save_session(ctx)
+    get_engine().update_plan(session_id, plan)
 
 
 @app.post("/api/plan/date")

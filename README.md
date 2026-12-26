@@ -42,7 +42,7 @@ python -m travel_assistant --port 18082
 | --- | --- | --- |
 | 决策方式 | `classify_intent` 规则路由 + 可选 LLM JSON NLU 兜底 + 槽位状态机 | OpenAI 兼容接口携带 `tools`（由 Pydantic `model_json_schema()` 生成），模型自主选择工具并多轮调用（上限 4 轮） |
 | 可用条件 | 完全离线即可运行 | 开启「大模型」开关并配置 Base URL / Key；兼容 Kimi K3 等模型（请求不携带 `temperature`） |
-| 容错 | 纯本地无外部依赖 | 首次请求超时/接口不支持 `tools` 时自动回退状态机，并在 Trace 记录 `fallback` |
+| 容错 | 纯本地无外部依赖 | 首次请求失败/接口不支持 `tools` 时自动回退状态机；**第 2 轮起的 FC 中途网络失败保留已执行工具结果直接收尾总结**（不重启状态机重复执行）；LLM 网络层带连接池复用、超时拆分、有限退避重试与 60s 熔断（详见第 5 节） |
 | 写安全 | 状态机任务内确认 | **宿主代码强制护栏**：写工具的模型 Schema **不含 `confirmed` 字段**（模型即使传 `confirmed=true` 也会被 Pydantic 剔除、绝不放行写库），只有宿主关键字参数 `confirmed=True` 才执行；未确认只冻结参数快照返回 `needs_confirmation` 并持久化在 SQLite；「确认 / 取消」轮**本地执行、0 次 LLM 调用** |
 | 并发幂等 | 会话串行锁保护同会话状态 | 每个冻结快照带唯一 `action_id`，确认/取消通过 SQLite `BEGIN IMMEDIATE` 原子消费（CAS）执行：双击「确认」或跨进程并发提交最多只有 1 个请求真正执行写工具，重复请求返回幂等提示，不会被过期内存快照重复写库 |
 
@@ -104,9 +104,17 @@ python -m travel_assistant.mcp_server --http --port 18084  # Streamable HTTP（�
 
 > 报告如实披露了 8 条意图残余误分类与 5 条噪声误采信明细（含「红烧肉」、词面撞「急救/风险」等边界案例），并列出单次检索实测均值（纯 BM25 6.2ms / Hybrid 10.2ms）；需外部 API Key 的 LLM 对比模式在未配 Key 时自动跳过，不编造分数（配好 Key 后可加 `--include-llm-nlu` 复跑）。
 
-### 5. 单元测试与质量门禁
+### 5. 稳定性与并发安全设计
 
-共 **52 个离线单元测试**（含真实 MCP stdio 子进程协议测试、OpenAI HTTP Mock、模型传 `confirmed=true` 自授权防护、跨实例/跨线程并发确认原子消费与幂等防重、向量磁盘缓存跨实例复用与语料失效重算、城市先验排序等）。本地门禁：`ruff check src tests`、`ruff format --check src tests`、`python scripts/validate_datasets.py`、`python -m unittest discover -s tests`，GitHub Actions 在 Python 3.12/3.13 上全部执行通过。
+- **写事务原子性与唯一约束兜底（跨会话防重复写库）**：退款在单个 `BEGIN IMMEDIATE` 事务内完成「校验订单状态 → 条件 `UPDATE orders ... WHERE status NOT IN ('已退款','退款审核中')`（校验 `rowcount == 1`）→ 插入退款单」，并以 `refunds(order_id)` 部分唯一索引兜底；开票（重复发票检查移入写事务内）与改出行人（`WHERE status='待出行'` 条件更新）同步消除「先查后写」TOCTOU 竞态。即使绕过会话锁、由两个不同会话或外部 MCP 宿主并发传 `confirmed=True`，同一订单也只会退款/开票一次。
+- **会话写路径统一加锁与局部合并（防覆盖、防删除复活）**：聊天轮、行程看板接口（`plan/lock`、`plan/replace`）和 `reset` / `DELETE /api/sessions/{id}` 共用同一把每会话 `RLock`。看板类修改（`update_session_plan`）只把新 `plan` **原子合并**进数据库当前最新 `state_json`，不整行覆盖新产生的 `history` / `pending_action`；目标会话已被删除时返回 `False` 而绝不重建行。所有会话相关请求模型的 `session_id`（≤64 字符）、`text`（≤2000 字符）等加了长度上限，防止超大粘贴撑爆 SQLite 单行状态。
+- **SQLite WAL 与列表查询瘦身**：连接统一开启 `PRAGMA journal_mode=WAL` 与 `synchronous=NORMAL`（`.gitignore` 同步忽略 `*.db-wal` / `*.db-shm`），读写在跨进程下不互锁；`sessions` 表冗余 `title`、`message_count` 摘要列（自动回填旧数据），会话列表接口直接按列 SQL 过滤分页，不再反序列化每个会话的完整 `state_json`。
+- **LLM 网络层韧性**：全局限享 `httpx.Client` 连接池（keep-alive，避免每轮 FC 重新 TLS 握手）；超时拆分为 `connect≤5s / pool=5s / write≤15s / read`（本地 Ollama 挂掉时不会再每个请求卡满 45s 连接超时）；仅对连接/连接池错误和 HTTP `429/500/502/503/504` 做最多 2 次指数退避 + 抖动重试（不重试 4xx 和读超时，尊重 `Retry-After`）；按 `base_url` 维护熔断器（连续失败 3 次熔断 60s，期间快速失败走离线兜底）。设置页「测试连接」通过 `bypass_circuit=True` 绕过熔断探活，修改 LLM 设置会自动重置熔断状态；`llm.py` 失败原因写入 `logging` 便于排查（不记录 API Key）。
+- **向量编码器并发安全与冷却自愈**：`LocalEmbeddingEncoder` 懒加载与推理全程加实例锁，并发首轮只初始化一次 ONNX 模型；失败后进入冷却窗口（默认 60s，可用 `TP_EMBED_RETRY_COOLDOWN` 调整），窗口内快速抛错让上层自动回退 BM25 而不反复冲击模型，窗口结束后自动允许重试，成功即清除错误状态——修复了早期「一次瞬时失败终身禁用向量模型直到重启」的问题。
+
+### 6. 单元测试与质量门禁
+
+共 **67 个离线单元测试**（含真实 MCP stdio 子进程协议测试、OpenAI HTTP Mock、模型传 `confirmed=true` 自授权防护、跨实例/跨线程并发确认原子消费与幂等防重、向量磁盘缓存跨实例复用与语料失效重算、城市先验排序；以及 `tests/test_stability.py` 新增 15 个并发/故障注入测试：跨实例并发退款与开票唯一成功、看板写与聊天并发锁互斥、重置防会话复活、`plan` 局部合并不覆盖历史、LLM 503/连接错误退避重试、400/读超时不重试、熔断快速失败与 bypass 探活恢复、FC 第 2 轮失败保留工具结果收尾、向量模型并发单次初始化、编码器冷却自愈、WAL 与摘要列查询不解析 JSON、API 超长输入 422）。本地门禁：`ruff check src tests`、`ruff format --check src tests`、`python scripts/validate_datasets.py`、`python -m unittest discover -s tests`，GitHub Actions 在 Python 3.12/3.13 上全部执行通过。
 
 ## 原创行程规划模块（travel_planning）
 
@@ -149,7 +157,7 @@ day1_first = next(i["name"] for i in plan2["days"][0]["items"] if i["type"] == "
 plan3 = replace_spot_in_plan(plan2, 1, day1_first, plan2["request"])
 ```
 
-### 运行单元测试（52 个离线单测）
+### 运行单元测试（67 个离线单测）
 
 ```bash
 pip install -e ".[dev]"

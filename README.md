@@ -1,5 +1,7 @@
 # TravelPilot（旅途小助手）
 
+[![CI](https://github.com/baishaoying/travelpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/baishaoying/travelpilot/actions/workflows/ci.yml)
+
 ## 项目介绍
 
 TravelPilot 是一个面向中文旅游场景的智能旅行规划与旅行信息服务项目，围绕“**能查攻略、能聊需求、能排出可执行行程**”设计，主要面向自由行、周末短途与多目的地串联等出游场景。
@@ -41,7 +43,8 @@ python -m travel_assistant --port 18082
 | 决策方式 | `classify_intent` 规则路由 + 可选 LLM JSON NLU 兜底 + 槽位状态机 | OpenAI 兼容接口携带 `tools`（由 Pydantic `model_json_schema()` 生成），模型自主选择工具并多轮调用（上限 4 轮） |
 | 可用条件 | 完全离线即可运行 | 开启「大模型」开关并配置 Base URL / Key；兼容 Kimi K3 等模型（请求不携带 `temperature`） |
 | 容错 | 纯本地无外部依赖 | 首次请求超时/接口不支持 `tools` 时自动回退状态机，并在 Trace 记录 `fallback` |
-| 写安全 | 状态机任务内确认 | **宿主代码强制护栏**：写工具未确认只冻结参数快照返回 `needs_confirmation`，绝不落库；确认快照持久化在 SQLite `pending_action`，重启后仍有效；「确认 / 取消」轮**本地执行、0 次 LLM 调用** |
+| 写安全 | 状态机任务内确认 | **宿主代码强制护栏**：写工具的模型 Schema **不含 `confirmed` 字段**（模型即使传 `confirmed=true` 也会被 Pydantic 剔除、绝不放行写库），只有宿主关键字参数 `confirmed=True` 才执行；未确认只冻结参数快照返回 `needs_confirmation` 并持久化在 SQLite；「确认 / 取消」轮**本地执行、0 次 LLM 调用** |
+| 并发幂等 | 会话串行锁保护同会话状态 | 每个冻结快照带唯一 `action_id`，确认/取消通过 SQLite `BEGIN IMMEDIATE` 原子消费（CAS）执行：双击「确认」或跨进程并发提交最多只有 1 个请求真正执行写工具，重复请求返回幂等提示，不会被过期内存快照重复写库 |
 
 ### 2. 统一工具注册表与 MCP Server（11 个工具）
 
@@ -75,29 +78,35 @@ python -m travel_assistant.mcp_server --http --port 18084  # Streamable HTTP（�
 }
 ```
 
-> MCP 写工具若直接传 `confirmed=true` 会立即执行写操作，因此对外接入建议挂载独立的演示库 `ASSISTANT_MCP_DB`（已默认使用 `mcp_local.db`，与网页版 `assistant_local.db` 隔离）。
+> 注意：MCP 写工具签名里的 `confirmed=true` 是面向受信任宿主程序的显式放行参数（不同于 FC 模式：FC 模型侧 Schema 不含 `confirmed`，模型传参无法自授权）。因此对外挂载 MCP 时请务必使用独立的演示库 `ASSISTANT_MCP_DB`（默认 `mcp_local.db`，与网页版 `assistant_local.db` 隔离），切勿指向含重要数据的库。
 
 ### 3. Hybrid RAG 混合检索（BM25 + 本地向量 RRF）
 
 - **召回与融合**：BM25 Top-40 与本地向量余弦 Top-40 通过 **RRF（k=60）** 融合，避免跨尺度分数归一化难题；向量模型为 `BAAI/bge-small-zh-v1.5`（fastembed ONNX 本地推理）。
 - **跨通道采信门控**：同时满足两条通道之一才采信——① 向量余弦 ≥ `0.52`；② 强词面命中（相对 BM25 分数 + 关键词/多词组命中）**且** 向量余弦 ≥ `0.40`（防止开放域噪声仅靠字面撞车被误采信）。
-- **一键开关与降级**：`pip install -e ".[vector]"` 安装向量依赖；在网页「接入设置」开启 **混合检索**，或设置环境变量 `ASSISTANT_HYBRID_SEARCH=1`。默认离线模型目录为 `.vector_cache/models/bge-small-zh-v1.5`，可用 `TP_EMBED_MODEL_DIR` 指定本地模型目录（不配置时首次会自动下载模型）。首次全库编码约 16–20 秒（进程内缓存一次），缓存后单次混合检索平均约 7.5ms；模型不可用时自动回退纯 BM25 并在回复中提示。
+- **向量磁盘缓存与冷启动优化**：全库向量矩阵按「模型标识 + 有序语料文本」SHA-256 指纹命名持久化到 `.vector_cache/doc_vecs_<hash>.npy`（临时文件 + `os.replace` 原子写入；改语料自动失效重算，损坏文件自动回退重编码，`TP_VECTOR_DISK_CACHE=0` 可关闭，缓存目录可用 `TP_VECTOR_CACHE_DIR` 指定）。实测全新 Python 进程首次混合检索：无磁盘缓存 **19.6s**（全库编码约 19s）→ 磁盘缓存命中后 **约 2.6s**（矩阵加载本身仅 **约 5ms**，其余约 2.5s 为首次初始化 ONNX 会话以编码当前查询）。缓存后单次混合检索含查询向量编码平均约 **10ms**；模型不可用时自动回退纯 BM25 并在回复中提示。
+- **城市先验与门控纯净度**：城市标签加权仅作用于向量候选的**排序**（与 BM25 城市加权方向一致，修正了早期给非目标城市加分的反向偏差），`vector_score` 始终保留纯净余弦分用于 0.52 / 0.40 阈值门控。
+- **一键开关与降级**：`pip install -e ".[vector]"` 安装向量依赖；在网页「接入设置」开启 **混合检索**，或设置环境变量 `ASSISTANT_HYBRID_SEARCH=1`。默认离线模型目录为 `.vector_cache/models/bge-small-zh-v1.5`，可用 `TP_EMBED_MODEL_DIR` 指定本地模型目录（不配置时首次会自动下载模型）。
 
 ### 4. 离线评测基准（真实可复跑）
 
-评测集位于 `evals/`（**144 条**标注意图样本含政策 vs 动作对抗组、**28 条**检索样本含 6 条噪声拒识样本），运行 `python scripts/run_eval.py` 生成 [`docs/eval_report.md`](docs/eval_report.md)：
+评测集位于 `evals/`（**144 条**标注意图样本含政策 vs 动作对抗组、**110 条**检索样本含 **70 条相关问 + 40 条跨领域噪声**），运行 `python scripts/run_eval.py` 生成 [`docs/eval_report.md`](docs/eval_report.md)：
 
 | 基准指标 | 结果（本地真实运行） |
 | --- | --- |
 | 意图规则路由准确率 / Macro-F1 | **94.4%** / **0.9523**（评测驱动的正则修复前为 66.0% / 0.6851） |
 | 政策咨询误判为任务办理率（Policy → Task） | **0.0%（0/40）**（修复前 10.0%） |
 | 政策询问 vs 办理动作对抗子集准确率 | **89.5%**（修复前 68.4%） |
-| 规则路由单条平均耗时 | **0.009 ms** |
-| 检索 Recall@3：纯 BM25 → Hybrid RAG | 95.5% → **100%** |
-| 检索 MRR / 采信后正确作答率：纯 BM25 → Hybrid RAG | 0.8864 / 81.8% → **0.9545 / 100%** |
-| 噪声拒识率：纯 BM25 → Hybrid RAG | 66.7% → **83.3%** |
+| 规则路由单条平均耗时 / P95 | **0.014 ms / 0.023 ms** |
+| 检索 Recall@3（n=70）：纯 BM25 → Hybrid RAG | 98.57%（69/70） → **100%（70/70）** |
+| 检索 MRR / 采信后正确作答率（n=70）：纯 BM25 → Hybrid RAG | 0.9000 / 91.43% → **0.9786 / 100%** |
+| 噪声拒识率（n=40）：纯 BM25 → Hybrid RAG | 70.0%（28/40） → **87.5%（35/40）** |
 
-> 报告如实披露了剩余误分类样本与噪声误采信边界；需外部 API Key 的 LLM 对比模式在未配 Key 时自动跳过，不编造分数（配好 Key 后可加 `--include-llm-nlu` 复跑）。
+> 报告如实披露了 8 条意图残余误分类与 5 条噪声误采信明细（含「红烧肉」、词面撞「急救/风险」等边界案例），并列出单次检索实测均值（纯 BM25 6.2ms / Hybrid 10.2ms）；需外部 API Key 的 LLM 对比模式在未配 Key 时自动跳过，不编造分数（配好 Key 后可加 `--include-llm-nlu` 复跑）。
+
+### 5. 单元测试与质量门禁
+
+共 **52 个离线单元测试**（含真实 MCP stdio 子进程协议测试、OpenAI HTTP Mock、模型传 `confirmed=true` 自授权防护、跨实例/跨线程并发确认原子消费与幂等防重、向量磁盘缓存跨实例复用与语料失效重算、城市先验排序等）。本地门禁：`ruff check src tests`、`ruff format --check src tests`、`python scripts/validate_datasets.py`、`python -m unittest discover -s tests`，GitHub Actions 在 Python 3.12/3.13 上全部执行通过。
 
 ## 原创行程规划模块（travel_planning）
 
@@ -140,11 +149,12 @@ day1_first = next(i["name"] for i in plan2["days"][0]["items"] if i["type"] == "
 plan3 = replace_spot_in_plan(plan2, 1, day1_first, plan2["request"])
 ```
 
-### 运行单元测试
+### 运行单元测试（52 个离线单测）
 
 ```bash
 pip install -e ".[dev]"
 ruff check src tests
+ruff format --check src tests
 python -m unittest discover -s tests -v
 ```
 

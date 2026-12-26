@@ -16,7 +16,7 @@ from travel_assistant.web_search import search_web
 
 HERE = Path(__file__).resolve().parent
 
-app = FastAPI(title="TravelPilot 旅途小助手（原创对话引擎）", version="0.1.0")
+app = FastAPI(title="TravelPilot 旅途小助手（原创对话引擎）", version="0.2.0")
 
 _engine: DialogueEngine | None = None
 

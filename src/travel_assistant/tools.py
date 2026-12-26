@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from travel_assistant.demo_seed import PRODUCTS
 from travel_assistant.flows import enrich_order
@@ -61,37 +61,41 @@ class SearchProductsArgs(BaseModel):
 
 
 class ApplyRefundArgs(BaseModel):
+    """Business-only schema exposed to the model.
+
+    Confirmation is NOT a model-controllable field: `confirmed` is deliberately omitted
+    from all write schemas so a model cannot self-authorize by passing confirmed=true.
+    Host code must pass the `confirmed=True` keyword argument to `execute_tool` after
+    consuming a verified human confirmation snapshot.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
     order_id: str = Field(description="需要申请退款的订单号")
-    confirmed: bool = Field(
-        default=False, description="写操作二次确认标志，未经用户明确确认必须为 false"
-    )
 
 
 class CreateOrderArgs(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     product_id: str = Field(description="套餐编号，形如 PKG-1001")
     travelers: int = Field(default=1, ge=1, le=20, description="预订人数")
     travel_date: str | None = Field(default=None, description="出行日期 YYYY-MM-DD，默认 14 天后")
-    confirmed: bool = Field(
-        default=False, description="写操作二次确认标志，未经用户明确确认必须为 false"
-    )
 
 
 class ApplyInvoiceArgs(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     order_id: str = Field(description="关联订单号")
     title: str = Field(description="发票抬头：个人 或 公司全称")
     tax_no: str = Field(default="", description="企业税号（个人抬头可留空）")
-    confirmed: bool = Field(
-        default=False, description="写操作二次确认标志，未经用户明确确认必须为 false"
-    )
 
 
 class ChangeTravelerArgs(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     order_id: str = Field(description="需要修改出行人的订单号")
     new_name: str = Field(description="新出行人姓名")
     traveler_id: str = Field(description="新出行人 18 位身份证号或护照号")
-    confirmed: bool = Field(
-        default=False, description="写操作二次确认标志，未经用户明确确认必须为 false"
-    )
 
 
 class SearchKnowledgeArgs(BaseModel):
@@ -162,25 +166,25 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             "apply_refund",
-            "【写操作】为指定订单提交退款申请（本地模拟）。必须先征得用户明确确认后带 confirmed=true 调用。",
+            "【写操作】为指定订单提交退款申请（本地模拟）。宿主安全护栏会自动拦截并请求用户确认，无需也不允许传入确认标志。",
             ApplyRefundArgs,
             is_write=True,
         ),
         ToolSpec(
             "create_order",
-            "【写操作】预订指定套餐并在本地生成新订单。必须先征得用户明确确认后带 confirmed=true 调用。",
+            "【写操作】预订指定套餐并在本地生成新订单。宿主安全护栏会自动拦截并请求用户确认，无需也不允许传入确认标志。",
             CreateOrderArgs,
             is_write=True,
         ),
         ToolSpec(
             "apply_invoice",
-            "【写操作】为订单提交发票申请（个人抬头免填税号，企业抬头必填税号）。需用户确认后调用。",
+            "【写操作】为订单提交发票申请（个人抬头免填税号，企业抬头必填税号）。宿主安全护栏会自动拦截并请求用户确认。",
             ApplyInvoiceArgs,
             is_write=True,
         ),
         ToolSpec(
             "change_traveler",
-            "【写操作】修改「待出行」订单的出行人姓名与证件号。需用户确认后带 confirmed=true 调用。",
+            "【写操作】修改「待出行」订单的出行人姓名与证件号。宿主安全护栏会自动拦截并请求用户确认。",
             ChangeTravelerArgs,
             is_write=True,
         ),
@@ -226,7 +230,9 @@ def execute_tool(
     """Validate and execute a registered tool with guardrails.
 
     Returns a JSON-serializable dict. Write tools return `needs_confirmation=True`
-    instead of mutating anything unless `confirmed=True` is explicitly supplied.
+    instead of mutating anything unless the *host* passes `confirmed=True` as a Python
+    keyword argument. `confirmed` inside `raw_args` is stripped by the business-only
+    Pydantic schema and can never self-authorize a model tool call.
     """
     spec = TOOL_SPECS.get(name)
     if spec is None:
@@ -238,20 +244,18 @@ def execute_tool(
         return {"ok": False, "error": "参数校验失败：" + "；".join(msgs)}
 
     data = parsed.model_dump()
-    if spec.is_write and not (confirmed or data.get("confirmed")):
+    if spec.is_write and not confirmed:
         return {
             "ok": False,
             "needs_confirmation": True,
             "tool": name,
             "summary": _summary_for_confirmation(name, data),
-            "confirmed_args": {**data, "confirmed": True},
+            "confirmed_args": dict(data),
             "message": (
                 f"即将{_summary_for_confirmation(name, data)}。"
                 "请确认是否执行（回复「确认」执行，回复「取消」放弃）。"
             ),
         }
-    if spec.is_write:
-        data["confirmed"] = True
 
     index = ctx.index or get_index()
     try:

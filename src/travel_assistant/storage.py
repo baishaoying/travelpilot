@@ -117,6 +117,46 @@ class Storage:
                 (ctx.session_id, payload, now),
             )
 
+    def consume_pending_action(
+        self, session_id: str, action_id: str | None = None
+    ) -> dict[str, Any] | None:
+        """Atomically remove and return pending_action when present (and id matches).
+
+        Uses BEGIN IMMEDIATE plus a conditional state check so concurrent double-clicked
+        confirmations (even across processes sharing the SQLite file) can never both
+        observe the same pending action as executable.
+        """
+        with _LOCK:
+            conn = self._connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT state_json FROM sessions WHERE session_id = ?", (session_id,)
+                ).fetchone()
+                if not row:
+                    conn.rollback()
+                    return None
+                state = json.loads(row["state_json"])
+                pending = state.get("pending_action")
+                if not isinstance(pending, dict) or (
+                    action_id is not None and pending.get("action_id") != action_id
+                ):
+                    conn.rollback()
+                    return None
+                state["pending_action"] = None
+                now = datetime.now().isoformat(timespec="microseconds")
+                conn.execute(
+                    "UPDATE sessions SET state_json = ?, updated_at = ? WHERE session_id = ?",
+                    (json.dumps(state, ensure_ascii=False, default=str), now, session_id),
+                )
+                conn.commit()
+                return pending
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
+
     def reset_session(self, session_id: str) -> None:
         with _LOCK, contextlib.closing(self._connect()) as conn, conn:
             conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))

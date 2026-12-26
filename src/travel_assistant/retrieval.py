@@ -6,9 +6,12 @@ provenance and license obligations in the chat UI.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
 import re
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -76,8 +79,13 @@ def tokenize(text: str) -> list[str]:
 class KnowledgeIndex:
     """Lazy-loaded in-memory retrieval index."""
 
-    def __init__(self, root: Path | None = None) -> None:
+    def __init__(
+        self, root: Path | None = None, vector_cache_dir: Path | str | None = None
+    ) -> None:
         self.root = root or ROOT
+        self.vector_cache_dir = Path(vector_cache_dir) if vector_cache_dir else None
+        self.last_vector_cache_source: str = "memory"  # memory | disk | encode
+        self.last_vector_encode_s: float = 0.0
         self._ready = False
         self.docs: list[dict[str, Any]] = []
         self.df: Counter[str] = Counter()
@@ -381,22 +389,86 @@ class KnowledgeIndex:
                 break
         return results
 
+    @staticmethod
+    def _embedder_tag(embed_fn) -> str:
+        owner = getattr(embed_fn, "__self__", None)
+        if owner is not None and getattr(owner, "model_name", None):
+            return f"{owner.model_name}:{getattr(owner, 'model_dir', '')}"
+        if owner is not None:
+            return f"{type(owner).__module__}.{type(owner).__qualname__}"
+        return getattr(embed_fn, "__qualname__", repr(embed_fn))
+
+    def _vector_cache_path(self, embed_fn, texts: list[str]) -> Path | None:
+        if os.environ.get("TP_VECTOR_DISK_CACHE", "1") == "0":
+            return None
+        if self.vector_cache_dir is not None:
+            cache_dir = self.vector_cache_dir
+        elif os.environ.get("TP_VECTOR_CACHE_DIR"):
+            cache_dir = Path(os.environ["TP_VECTOR_CACHE_DIR"])
+        else:
+            cache_dir = Path(self.root) / ".vector_cache"
+        digest = hashlib.sha256(
+            (self._embedder_tag(embed_fn) + "\n" + "\n".join(texts)).encode("utf-8")
+        ).hexdigest()[:24]
+        return cache_dir / f"doc_vecs_{digest}.npy"
+
     def _document_vectors(self, embed_fn) -> Any:
+        """Return L2-normalized (N, dim) document vectors, cached in memory and on disk.
+
+        Disk cache key = sha256(model identity + ordered corpus texts), so edits to FAQ or
+        datasets automatically invalidate old vectors. Files are written atomically via
+        os.replace; corrupt or shape-mismatched cache files fall back to full re-encoding.
+        """
         import numpy as np
 
         self.ensure_loaded()
         if not hasattr(self, "_vec_cache"):
             self._vec_cache: dict[Any, Any] = {}
         key = getattr(embed_fn, "__self__", embed_fn) or id(embed_fn)
-        if key not in self._vec_cache:
-            texts = [
-                f"{d['title']}。{d.get('body') or d.get('snippet') or ''}"[:500] for d in self.docs
-            ]
-            vecs = np.asarray(embed_fn(texts), dtype=np.float32)
-            norms = np.linalg.norm(vecs, axis=1, keepdims=True)
-            norms = np.where(norms == 0, 1.0, norms)
-            self._vec_cache[key] = vecs / norms
-        return self._vec_cache[key]
+        if key in self._vec_cache:
+            self.last_vector_cache_source = "memory"
+            return self._vec_cache[key]
+
+        texts = [
+            f"{d['title']}。{d.get('body') or d.get('snippet') or ''}"[:500] for d in self.docs
+        ]
+        cache_path = self._vector_cache_path(embed_fn, texts)
+        if cache_path is not None and cache_path.is_file():
+            try:
+                cached = np.load(cache_path, allow_pickle=False)
+                if cached.ndim == 2 and cached.shape[0] == len(texts) and cached.shape[1] > 1:
+                    vecs = np.asarray(cached, dtype=np.float32)
+                    norms = np.linalg.norm(vecs, axis=1, keepdims=True)
+                    norms = np.where(norms == 0, 1.0, norms)
+                    self._vec_cache[key] = vecs / norms
+                    self.last_vector_cache_source = "disk"
+                    return self._vec_cache[key]
+            except Exception:  # noqa: BLE001 - corrupt cache must never break retrieval
+                pass
+
+        t0 = time.perf_counter()
+        raw = np.asarray(embed_fn(texts), dtype=np.float32)
+        self.last_vector_encode_s = time.perf_counter() - t0
+        norms = np.linalg.norm(raw, axis=1, keepdims=True)
+        norms = np.where(norms == 0, 1.0, norms)
+        vecs = raw / norms
+        self._vec_cache[key] = vecs
+        self.last_vector_cache_source = "encode"
+
+        if cache_path is not None and vecs.shape[1] > 1:
+            tmp_path = cache_path.with_name(
+                f"{cache_path.stem}.tmp-{os.getpid()}-{time.time_ns()}.npy"
+            )
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                np.save(tmp_path, vecs)
+                os.replace(tmp_path, cache_path)
+            except OSError:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return vecs
 
     def search_hybrid(
         self,
@@ -438,23 +510,30 @@ class KnowledgeIndex:
         q_vec = q_vec / (np.linalg.norm(q_vec) or 1.0)
         cos = doc_vecs @ q_vec
 
-        order = np.argsort(-cos)
+        # City prior affects candidate ranking only; vector_score stays pure cosine so
+        # the 0.52 / 0.40 confidence gates are never inflated by city bonus points.
+        city_bonus = np.zeros(len(self.docs), dtype=np.float32)
+        if cities:
+            if not hasattr(self, "_city_bonus_cache"):
+                self._city_bonus_cache: dict[tuple[str, ...], Any] = {}
+            ck = tuple(sorted(set(cities)))
+            if ck not in self._city_bonus_cache:
+                arr = np.zeros(len(self.docs), dtype=np.float32)
+                for idx, doc in enumerate(self.docs):
+                    if doc["city_tags"] and any(c in doc["city_tags"] for c in cities):
+                        arr[idx] = 0.05
+                self._city_bonus_cache[ck] = arr
+            city_bonus = self._city_bonus_cache[ck]
+        order = np.argsort(-(cos + city_bonus))
         vec_ranked: list[dict[str, Any]] = []
         seen_v: set[str] = set()
         for idx in order:
             doc = self.docs[int(idx)]
-            if cities and doc["city_tags"] and not any(c in doc["city_tags"] for c in cities):
-                # Keep city-specific docs boosted rather than dropped
-                vec_bonus = 0.05
-            else:
-                vec_bonus = 0.0
             title = doc["title"]
             if title in seen_v:
                 continue
             seen_v.add(title)
-            vec_ranked.append(
-                {"doc": doc, "vector_score": float(cos[idx]) + vec_bonus, "idx": int(idx)}
-            )
+            vec_ranked.append({"doc": doc, "vector_score": float(cos[idx]), "idx": int(idx)})
             if len(vec_ranked) >= 40:
                 break
 

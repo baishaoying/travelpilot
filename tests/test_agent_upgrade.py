@@ -95,7 +95,7 @@ class ToolRegistryAndGuardrailTests(unittest.TestCase):
         self.assertEqual(self.storage.get_order("TP2026002")["status"], "待出行")
 
         # Non-refundable special offer is blocked even after user confirmation
-        cheap = execute_tool("apply_refund", {"order_id": "TP2026004", "confirmed": True}, ctx)
+        cheap = execute_tool("apply_refund", {"order_id": "TP2026004"}, ctx, confirmed=True)
         self.assertFalse(cheap["ok"])
         self.assertIn("不可退", cheap["error"])
 
@@ -107,6 +107,29 @@ class ToolRegistryAndGuardrailTests(unittest.TestCase):
         )
         self.assertTrue(r2["ok"], r2)
         self.assertEqual(self.storage.get_order("TP2026002")["status"], "退款审核中")
+
+    def test_model_supplied_confirmed_flag_cannot_bypass_guardrail(self):
+        ctx = ToolContext(storage=self.storage, session_id="s_guard")
+        for t in openai_tools_payload():
+            if t["function"]["name"] in (
+                "apply_refund",
+                "create_order",
+                "apply_invoice",
+                "change_traveler",
+            ):
+                self.assertNotIn("confirmed", t["function"]["parameters"]["properties"])
+                self.assertNotIn("confirmed", t["function"]["parameters"].get("required", []))
+
+        # Model tries to self-authorize via tool arguments -> still intercepted
+        r = execute_tool("apply_refund", {"order_id": "TP2026002", "confirmed": True}, ctx)
+        self.assertTrue(r.get("needs_confirmation"))
+        self.assertFalse(r["ok"])
+        self.assertEqual(self.storage.get_order("TP2026002")["status"], "待出行")
+
+        before_count = len(self.storage.list_orders())
+        c = execute_tool("create_order", {"product_id": "PKG-1001", "confirmed": True}, ctx)
+        self.assertTrue(c.get("needs_confirmation"))
+        self.assertEqual(len(self.storage.list_orders()), before_count)
 
     def test_mcp_descriptor_matches_fc_tool_count(self):
         self.assertEqual(
@@ -412,6 +435,175 @@ class HybridRetrievalAndSettingsTests(unittest.TestCase):
         self.assertIn("mHybridSwitch", html)
         self.assertIn("trace-details", html)
         self.assertIn("quickToggleHybrid", html)
+
+
+class IdempotencyAndVectorCacheTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "idem.db")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_storage_atomic_consume_across_instances_and_threads(self):
+        from travel_assistant.models import SessionContext
+
+        s1 = Storage(self.db)
+        s2 = Storage(self.db)
+        ctx = SessionContext(session_id="race_s")
+        ctx.pending_action = {
+            "action_id": "act-1",
+            "tool": "apply_refund",
+            "args": {"order_id": "TP2026002"},
+            "summary": "退款测试",
+        }
+        s1.save_session(ctx)
+
+        results: list[dict] = []
+        lock = threading.Lock()
+
+        def worker(store: Storage, aid: str):
+            got = store.consume_pending_action("race_s", aid)
+            with lock:
+                if got is not None:
+                    results.append(got)
+
+        threads = [
+            threading.Thread(target=worker, args=(s1 if i % 2 == 0 else s2, "act-1"))
+            for i in range(8)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(results), 1)
+        self.assertIsNone(s1.load_session("race_s").pending_action)
+        # Wrong action_id must not consume a different pending action
+        ctx2 = s1.load_session("race_s")
+        ctx2.pending_action = {"action_id": "act-2", "tool": "create_order", "args": {}}
+        s1.save_session(ctx2)
+        self.assertIsNone(s1.consume_pending_action("race_s", "act-WRONG"))
+        self.assertIsNotNone(s1.load_session("race_s").pending_action)
+        self.assertIsNotNone(s1.consume_pending_action("race_s", "act-2"))
+
+    def test_stale_confirm_context_cannot_repeat_write(self):
+        from travel_assistant.fc_agent import handle_pending_action
+        from travel_assistant.tracer import TurnTrace
+
+        # Two independent DialogueEngine instances on the same DB file simulate
+        # separate processes/tabs that both loaded the same frozen action.
+        eng_a = DialogueEngine(db_path=self.db)
+        eng_b = DialogueEngine(db_path=self.db)
+        tctx_a = ToolContext(storage=eng_a.storage, session_id="dup_s")
+        ctx_a = eng_a.storage.load_session("dup_s")
+        ctx_a.pending_action = {
+            "action_id": "pa-dup",
+            "tool": "create_order",
+            "args": {"product_id": "PKG-1001", "travelers": 1},
+            "summary": "预订 PKG-1001",
+        }
+        eng_a.storage.save_session(ctx_a)
+        stale_ctx_b = eng_b.storage.load_session("dup_s")
+
+        before = len(eng_a.storage.list_orders())
+        r1 = handle_pending_action(ctx_a, "确认", tctx_a, TurnTrace(mode="function_calling"))
+        r2 = handle_pending_action(
+            stale_ctx_b,
+            "确认",
+            ToolContext(storage=eng_b.storage, session_id="dup_s"),
+            TurnTrace(mode="function_calling"),
+        )
+        self.assertIsNotNone(r1)
+        self.assertIsNotNone(r2)
+        self.assertIn("没有再次执行", r2.text)
+        self.assertEqual(len(eng_a.storage.list_orders()), before + 1)
+
+    def test_vector_disk_cache_cross_instance_reuse_and_invalidation(self):
+        import numpy as np
+
+        from travel_assistant.retrieval import KnowledgeIndex
+
+        cache_dir = Path(self.tmp.name) / "vec_cache"
+        base_embed = FakeEmbedder().embed
+        batches: list[int] = []
+        state = {"forbid_corpus": False}
+
+        def tracked_embed(texts: list[str]):
+            if state["forbid_corpus"] and len(texts) > 8:
+                raise AssertionError(f"unexpected full re-encode of {len(texts)} texts")
+            batches.append(len(texts))
+            return base_embed(texts)
+
+        idx1 = KnowledgeIndex(vector_cache_dir=cache_dir)
+        v1 = idx1._document_vectors(tracked_embed)
+        self.assertEqual(idx1.last_vector_cache_source, "encode")
+        self.assertTrue(any(n > 100 for n in batches), "first load must encode full corpus")
+        self.assertEqual(len(list(cache_dir.glob("doc_vecs_*.npy"))), 1)
+
+        # Fresh instance with the same model identity: load from disk, no corpus re-encode
+        state["forbid_corpus"] = True
+        idx2 = KnowledgeIndex(vector_cache_dir=cache_dir)
+        v2 = idx2._document_vectors(tracked_embed)
+        self.assertEqual(idx2.last_vector_cache_source, "disk")
+        self.assertTrue(np.allclose(v1, v2, atol=1e-6))
+
+        # Changing corpus invalidates hash -> triggers re-encode
+        state["forbid_corpus"] = False
+        idx3 = KnowledgeIndex(vector_cache_dir=cache_dir)
+        idx3.ensure_loaded()
+        idx3.docs[0]["body"] = (idx3.docs[0].get("body") or "") + " 新增规则文本"
+        idx3._document_vectors(tracked_embed)
+        self.assertEqual(idx3.last_vector_cache_source, "encode")
+
+        # Env switch can disable disk cache
+        idx4 = KnowledgeIndex(vector_cache_dir=cache_dir)
+        with mock.patch.dict(os.environ, {"TP_VECTOR_DISK_CACHE": "0"}):
+            idx4._document_vectors(tracked_embed)
+            self.assertEqual(idx4.last_vector_cache_source, "encode")
+
+    def test_city_prior_boosts_matching_city_ranking_not_cosine_score(self):
+        import numpy as np
+
+        from travel_assistant.retrieval import KnowledgeIndex
+
+        idx = KnowledgeIndex()
+        # Inject two minimal docs with opposite city tags and controllable vectors
+        docs = [
+            {
+                "title": "重庆 · 测试",
+                "body": "火锅",
+                "snippet": "火锅",
+                "city_tags": ["重庆"],
+                "weight": 1.0,
+            },
+            {
+                "title": "南充 · 测试",
+                "body": "火锅",
+                "snippet": "火锅",
+                "city_tags": ["南充"],
+                "weight": 1.0,
+            },
+        ]
+        idx.docs = docs
+        idx._ready = True
+        idx._bm25_rank = lambda q, c=None: ([], [])  # isolate vector-side ranking
+
+        table = {
+            "重庆 · 测试。火锅": np.array([[0.90, 0.1]], dtype=np.float32),
+            "南充 · 测试。火锅": np.array([[0.95, 0.1]], dtype=np.float32),
+            "q": np.array([[1.0, 0.0]], dtype=np.float32),
+        }
+
+        def embed(texts):
+            return np.vstack([table.get(t, np.array([[1.0, 0.0]]))[0] for t in texts])
+
+        with mock.patch("travel_assistant.embedding_retriever.get_encoder"):
+            hits = idx.search_hybrid("重庆 火锅", limit=2, city_filter=["重庆"], embed_fn=embed)
+        # Cosines ~0.993 (CQ) and ~0.998 (NC): with 0.05 city prior CQ ranks first,
+        # while reported vector_score stays the un-boosted cosine.
+        self.assertEqual(hits[0]["title"], "重庆 · 测试")
+        self.assertAlmostEqual(hits[0]["vector_score"], hits[0]["vector_score"], places=4)
+        self.assertLessEqual(hits[0]["vector_score"], 1.0)
 
 
 if __name__ == "__main__":

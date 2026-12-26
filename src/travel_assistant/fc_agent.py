@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -77,10 +78,25 @@ def handle_pending_action(
         return None
     clean = text.strip()
     if _is_cancel(clean):
+        consumed = tctx.storage.consume_pending_action(ctx.session_id, pending.get("action_id"))
         ctx.pending_action = None
-        trace.add("guardrail", f"用户取消待确认写操作：{pending['summary']}")
+        if consumed is None:
+            trace.add(
+                "guardrail",
+                "重复取消已幂等忽略：该待确认写操作此前已被消费",
+                status="ok",
+            )
+            return Reply(
+                text="这笔写操作此前已经处理或取消过了，本次未做任何数据修改。",
+                intent="task",
+                intent_label=INTENT_LABELS["task"],
+                session_id=ctx.session_id,
+                task_label="重复操作已忽略",
+                execution_mode="function_calling",
+            )
+        trace.add("guardrail", f"用户取消待确认写操作：{consumed['summary']}")
         return Reply(
-            text=f"已取消待执行的「{pending['summary']}」，未做任何数据修改。",
+            text=f"已取消待执行的「{consumed['summary']}」，未做任何数据修改。",
             intent="task",
             intent_label=INTENT_LABELS["task"],
             session_id=ctx.session_id,
@@ -90,9 +106,24 @@ def handle_pending_action(
     if not _is_affirm(clean):
         return None
 
+    consumed = tctx.storage.consume_pending_action(ctx.session_id, pending.get("action_id"))
     ctx.pending_action = None
-    tool_name = pending.get("tool") or ""
-    args = dict(pending.get("args") or {})
+    if consumed is None:
+        trace.add(
+            "guardrail",
+            "重复确认已幂等拦截：该待确认写操作此前已被消费，未重复执行写工具",
+            status="ok",
+        )
+        return Reply(
+            text="这笔写操作此前已经确认或取消过了，为避免重复办理，本次没有再次执行。你可以先对我说「查订单」核实最新状态。",
+            intent="task",
+            intent_label=INTENT_LABELS["task"],
+            session_id=ctx.session_id,
+            task_label="重复确认已忽略",
+            execution_mode="function_calling",
+        )
+    tool_name = consumed.get("tool") or ""
+    args = dict(consumed.get("args") or {})
     t0 = time.perf_counter()
     res = execute_tool(tool_name, args, tctx, confirmed=True)
     ms = round((time.perf_counter() - t0) * 1000, 1)
@@ -247,6 +278,7 @@ def run_function_calling_turn(
             tool_ms = round((time.perf_counter() - t_tool) * 1000, 1)
             if result.get("needs_confirmation"):
                 ctx.pending_action = {
+                    "action_id": uuid.uuid4().hex,
                     "tool": name,
                     "args": result["confirmed_args"],
                     "summary": result["summary"],

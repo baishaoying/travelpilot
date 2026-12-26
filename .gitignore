@@ -16,3 +16,5 @@ dist/
 *.sqlite*
 .DS_Store
 Thumbs.db
+ollama/
+web_demo/

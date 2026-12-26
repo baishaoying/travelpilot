@@ -47,6 +47,12 @@ class DialogueEngine:
         self.storage = storage or Storage(resolved)
         self.flows = FlowEngine(self.storage)
         self.index = get_index()
+        self._session_locks: dict[str, threading.RLock] = {}
+        self._session_locks_guard = threading.Lock()
+
+    def _lock_for(self, session_id: str) -> threading.RLock:
+        with self._session_locks_guard:
+            return self._session_locks.setdefault(session_id, threading.RLock())
 
     def reset(self, session_id: str) -> None:
         self.storage.reset_session(session_id)
@@ -87,6 +93,17 @@ class DialogueEngine:
             yield ev
 
     def handle(
+        self,
+        session_id: str,
+        text: str,
+        *,
+        on_token: Callable[[str], None] | None = None,
+    ) -> dict[str, Any]:
+        """Serialize turns per session so concurrent submits never double-execute."""
+        with self._lock_for(session_id):
+            return self._handle_impl(session_id, text, on_token=on_token)
+
+    def _handle_impl(
         self,
         session_id: str,
         text: str,

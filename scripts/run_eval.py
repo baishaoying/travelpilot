@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import platform
 import statistics
 import sys
@@ -245,10 +246,26 @@ def run_retrieval_benchmark() -> dict[str, Any]:
     encoder.embed(["预热模型"])
     model_load_s = time.perf_counter() - t0
 
-    # Pre-encode the corpus once and measure cold encoding cost explicitly.
+    # Measure real corpus vector load: from disk cache when present, else full encode.
     t0 = time.perf_counter()
     index._document_vectors(encoder.embed)
-    corpus_encode_s = time.perf_counter() - t0
+    corpus_vec_load_s = time.perf_counter() - t0
+    cache_from_disk = index.last_vector_cache_source == "disk"
+
+    # Also measure a true uncached full-corpus encode for honest cold-start reporting.
+    prev_flag = os.environ.get("TP_VECTOR_DISK_CACHE")
+    os.environ["TP_VECTOR_DISK_CACHE"] = "0"
+    try:
+        cold_index = KnowledgeIndex()
+        t0 = time.perf_counter()
+        cold_index._document_vectors(encoder.embed)
+        corpus_full_encode_s = time.perf_counter() - t0
+    finally:
+        if prev_flag is None:
+            os.environ.pop("TP_VECTOR_DISK_CACHE", None)
+        else:
+            os.environ["TP_VECTOR_DISK_CACHE"] = prev_flag
+    corpus_encode_s = round(corpus_vec_load_s, 2)
 
     bm25_rows: list[dict[str, Any]] = []
     hybrid_rows: list[dict[str, Any]] = []
@@ -333,7 +350,10 @@ def run_retrieval_benchmark() -> dict[str, Any]:
         "hybrid_vector_min_sim": HYBRID_VECTOR_MIN_SIM,
         "kb_load_s": round(kb_load_s, 2),
         "model_load_s": round(model_load_s, 2),
-        "corpus_encode_s": round(corpus_encode_s, 2),
+        "corpus_encode_s": corpus_encode_s,
+        "corpus_vec_load_s": round(corpus_vec_load_s, 3),
+        "corpus_cache_from_disk": cache_from_disk,
+        "corpus_full_encode_s": round(corpus_full_encode_s, 2),
         "bm25": {
             **_agg(bm25_rows),
             "latency_ms_mean": round(statistics.mean(bm25_lat), 2),
@@ -454,14 +474,15 @@ def render_markdown(results: dict[str, Any]) -> str:
             "## 3. 知识库检索基准：纯 BM25 vs Hybrid RAG（BM25 + 本地向量 RRF）",
             "",
             f"- 知识库文档数：**{retr['knowledge_doc_count']}** 篇（18 篇原创规则 FAQ + 公开物候规则 + 维基导游等公开条目）。",
-            f"- 向量模型：`{retr['model_name']}`（本地离线 ONNX 推理，首次加载模型 {retr['model_load_s']}s，首次编码全库 {retr['corpus_encode_s']}s，后续进程内缓存复用）。",
+            f"- 评测样本规模：相关问 **{h['relevant_samples']}** 条 + 跨领域噪声 **{h['noise_samples']}** 条（共 {h['relevant_samples'] + h['noise_samples']} 条）。",
+            f"- 向量模型：`{retr['model_name']}`（本地离线 ONNX 推理；模型加载预热 {retr['model_load_s']}s；本次全库向量加载耗时 {retr['corpus_vec_load_s']}s，来源={'本地磁盘缓存' if retr['corpus_cache_from_disk'] else '实时编码'}；无磁盘缓存的全量编码实测 {retr['corpus_full_encode_s']}s，进程内后续查询直接复用内存矩阵）。",
             f"- 融合方式：BM25 Top-40 与向量余弦 Top-40 做 **RRF（k=60）** 融合；采信规则（`retrieval.filter_hybrid_confident`）为双通道「或」：① 向量余弦 ≥ `{retr['hybrid_vector_min_sim']}`（语义置信）；② 强 BM25 词面命中（分数 ≥ max(10, 最高分×0.45) 且命中关键词或 ≥2 组二元词）**且**向量余弦 ≥ `0.40`（语义一致性底线，避免无关领域的纯词面撞车被误采信）。纯 BM25 基线则采用原相对分数 + 关键词/多词组规则，两者共用同一函数保证线上与评测零偏差。",
             "",
             "| 指标 | 纯 BM25 | Hybrid RAG（混合检索） |",
             "| --- | ---: | ---: |",
-            f"| Recall@3（前 3 候选命中期望文档标题关键词） | {_fmt_pct(b['recall_at_3'])} | **{_fmt_pct(h['recall_at_3'])}** |",
+            f"| Recall@3（n={b['relevant_samples']} 相关问，前 3 候选命中期望文档标题关键词） | {_fmt_pct(b['recall_at_3'])} | **{_fmt_pct(h['recall_at_3'])}** |",
             f"| MRR（首条命中倒数排名均值） | {b['mrr']:.4f} | **{h['mrr']:.4f}** |",
-            f"| 采信后正确作答率（相关问题的 Top-2 采信结果含目标文档） | {_fmt_pct(b['grounded_hit_rate'])} | **{_fmt_pct(h['grounded_hit_rate'])}** |",
+            f"| 采信后正确作答率（相关问的 Top-2 采信结果含目标文档，n={h['relevant_samples']}） | {_fmt_pct(b['grounded_hit_rate'])} | **{_fmt_pct(h['grounded_hit_rate'])}** |",
             f"| 噪声拒识率（无关问题不被错误采信的比例） | {_fmt_pct(b['noise_abstention_rate'])}（{b['noise_abstained_count']}/{b['noise_samples']}） | **{_fmt_pct(h['noise_abstention_rate'])}（{h['noise_abstained_count']}/{h['noise_samples']}）** |",
             f"| 单次检索平均耗时（含查询向量编码，不含首次全库编码） | {b['latency_ms_mean']} ms | {h['latency_ms_mean']} ms |",
             "",
@@ -479,6 +500,31 @@ def render_markdown(results: dict[str, Any]) -> str:
                 f"| {br['query']} | {b_bad} | {h_bad} | {hr['top_title'] or '-'} | "
                 f"{hr['top_score']} / {hr['top_vector_score']} |"
             )
+
+        rel_misses = [
+            (br, hr)
+            for br, hr in zip(retr["bm25_rows"], retr["hybrid_rows"], strict=True)
+            if not br["must_abstain"]
+        ]
+        lines += ["", "### 相关问未采信命中明细（诚实披露）", ""]
+        b_miss = [br for br, _ in rel_misses if not br["confident_hit"]]
+        h_miss = [hr for _, hr in rel_misses if not hr["confident_hit"]]
+        lines.append(
+            f"- 纯 BM25 未命中相关问 **{len(b_miss)}/{len(rel_misses)}** 条"
+            + (
+                "：" + "；".join(f"「{m['query']}」（首条：{m['top_title']}）" for m in b_miss[:10])
+                if b_miss
+                else ""
+            )
+        )
+        lines.append(
+            f"- Hybrid 未命中相关问 **{len(h_miss)}/{len(rel_misses)}** 条"
+            + (
+                "：" + "；".join(f"「{m['query']}」（首条：{m['top_title']}）" for m in h_miss[:10])
+                if h_miss
+                else ""
+            )
+        )
 
     lines += [
         "",

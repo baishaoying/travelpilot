@@ -48,13 +48,16 @@ def create_mcp_server(db_path: str | None = None) -> Any:
     )
     storage, base_ctx = _make_ctx(db_path)
 
-    from travel_assistant.tools import execute_tool
+    from travel_assistant.tools import TOOL_SPECS, execute_tool
 
     def run_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
-        # Keep itinerary continuity across calls within this MCP server process
+        # Keep itinerary continuity across calls within this MCP server process.
+        # `confirmed` is accepted only as an MCP host parameter (not in model FC schemas)
+        # and defaults to isolated demo DB `mcp_local.db`.
         ctx = base_ctx
         ctx.storage = storage
-        res = execute_tool(name, args, ctx)
+        host_confirmed = bool(args.get("confirmed")) if TOOL_SPECS[name].is_write else False
+        res = execute_tool(name, args, ctx, confirmed=host_confirmed)
         if ctx.trace_extra.get("plan") is not None:
             base_ctx.current_plan = ctx.trace_extra["plan"]
         return res

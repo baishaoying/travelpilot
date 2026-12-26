@@ -43,7 +43,11 @@ class RuntimeConfig:
 
 class RuntimeStore:
     def __init__(self, path: Path | None = None) -> None:
-        self.path = path or (ROOT / "config" / "assistant_llm.local.json")
+        env_path = os.environ.get("TP_RUNTIME_CONFIG", "").strip()
+        default_path = (
+            Path(env_path) if env_path else (ROOT / "config" / "assistant_llm.local.json")
+        )
+        self.path = Path(path) if path is not None else default_path
         self._lock = threading.Lock()
         self._cfg = self._load_initial()
 

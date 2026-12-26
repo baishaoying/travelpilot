@@ -7,8 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from offline_env import isolate_offline_runtime
+
 from travel_assistant.dialogue import DialogueEngine
 from travel_assistant.storage import Storage
+
+isolate_offline_runtime()
 
 
 class DialogueEngineTests(unittest.TestCase):

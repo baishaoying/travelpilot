@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
+from offline_env import isolate_offline_runtime
+
 from travel_assistant.dialogue import DialogueEngine
 from travel_assistant.fc_agent import MAX_TOOL_ROUNDS
 from travel_assistant.runtime import get_runtime
@@ -23,6 +25,8 @@ from travel_assistant.tools import (
     execute_tool,
     openai_tools_payload,
 )
+
+isolate_offline_runtime()
 
 try:
     import mcp  # noqa: F401

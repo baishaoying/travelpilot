@@ -46,6 +46,11 @@ python -m travel_assistant --port 18082
 | 写安全 | 状态机任务内确认 | **宿主代码强制护栏**：写工具的模型 Schema **不含 `confirmed` 字段**（模型即使传 `confirmed=true` 也会被 Pydantic 剔除、绝不放行写库），只有宿主关键字参数 `confirmed=True` 才执行；未确认只冻结参数快照返回 `needs_confirmation` 并持久化在 SQLite；「确认 / 取消」轮**本地执行、0 次 LLM 调用** |
 | 并发幂等 | 会话串行锁保护同会话状态 | 每个冻结快照带唯一 `action_id`，确认/取消通过 SQLite `BEGIN IMMEDIATE` 原子消费（CAS）执行：双击「确认」或跨进程并发提交最多只有 1 个请求真正执行写工具，重复请求返回幂等提示，不会被过期内存快照重复写库 |
 
+> **真实模型联调记录（OpenAI 兼容端点实测）**：Function Calling 链路已在通义千问 `qwen3.8-flash`（兼容模式 `/chat/completions` 带 `tools`、流式 `SSE`）上完成端到端验证。针对真实模型暴露的问题做了三项针对性优化：
+> 1. **防止模型「口头确认不调工具」**：重写系统提示词（严格区分「咨询退款规则 → `search_knowledge`」与「办理退款 → 立即调写工具」）并把 4 个写工具的 Schema 描述改为「立即发起申请、宿主自动冻结」的明确语义，修复了模型只回「请回复确认」却不调用写工具导致确认轮空转的问题。
+> 2. **宿主侧假确认兜底护栏（`_FAKE_CONFIRM_RE`）**：即便更换其他模型，只要模型在没有实际冻结 `pending_action` 的情况下输出「请回复确认」类话术，宿主会拦截并强制纠正一轮要求真正调用写工具；若仍拒不调用，则替换为诚实的引导文案（最多 1 次纠正轮，有界不循环），保证「用户看到确认提示 ⇔ 系统确实存在冻结快照」强一致。
+> 3. **FC 流式输出一致性**：非流式 FC 最终答案统一交由 `handle_stream` 平滑分段推送，保证 SSE 增量拼接与最终 `text` 逐字一致，避免整段一次性跳出。
+
 ### 2. 统一工具注册表与 MCP Server（11 个工具）
 
 `src/travel_assistant/tools.py` 定义 11 个 Pydantic 参数模型的工具，Function Calling 与 MCP Server 共享同一份 Schema 与 `execute_tool` 实现：
@@ -114,7 +119,9 @@ python -m travel_assistant.mcp_server --http --port 18084  # Streamable HTTP（�
 
 ### 6. 单元测试与质量门禁
 
-共 **67 个离线单元测试**（含真实 MCP stdio 子进程协议测试、OpenAI HTTP Mock、模型传 `confirmed=true` 自授权防护、跨实例/跨线程并发确认原子消费与幂等防重、向量磁盘缓存跨实例复用与语料失效重算、城市先验排序；以及 `tests/test_stability.py` 新增 15 个并发/故障注入测试：跨实例并发退款与开票唯一成功、看板写与聊天并发锁互斥、重置防会话复活、`plan` 局部合并不覆盖历史、LLM 503/连接错误退避重试、400/读超时不重试、熔断快速失败与 bypass 探活恢复、FC 第 2 轮失败保留工具结果收尾、向量模型并发单次初始化、编码器冷却自愈、WAL 与摘要列查询不解析 JSON、API 超长输入 422）。本地门禁：`ruff check src tests`、`ruff format --check src tests`、`python scripts/validate_datasets.py`、`python -m unittest discover -s tests`，GitHub Actions 在 Python 3.12/3.13 上全部执行通过。
+共 **70 个离线单元测试**（含真实 MCP stdio 子进程协议测试、OpenAI HTTP Mock、模型传 `confirmed=true` 自授权防护、跨实例/跨线程并发确认原子消费与幂等防重、向量磁盘缓存跨实例复用与语料失效重算、城市先验排序；以及 `tests/test_stability.py` 新增并发/故障注入与假确认回归测试：跨实例并发退款与开票唯一成功、看板写与聊天并发锁互斥、重置防会话复活、`plan` 局部合并不覆盖历史、LLM 503/连接错误退避重试、400/读超时不重试、熔断快速失败与 bypass 探活恢复、FC 第 2 轮失败保留工具结果收尾、**假确认话术拦截纠正/诚实替换兜底、FC 流式增量与最终文本逐字一致**、向量模型并发单次初始化、编码器冷却自愈、WAL 与摘要列查询不解析 JSON、API 超长输入 422）。
+
+**本地配置与测试隔离**：通过页面开启的真实大模型配置会持久化在被 git 忽略的 `config/assistant_llm.local.json`；单测通过 `TP_RUNTIME_CONFIG` 环境变量（显式 `RuntimeStore(path=...)` 优先于环境变量）配合 `tests/offline_env.py` 统一指向独立临时配置并强制离线默认——即使本机已开启真实 LLM，跑单测也不会误发外部模型请求、消耗真实额度或污染本地配置文件。本地门禁：`ruff check src tests`、`ruff format --check src tests`、`python scripts/validate_datasets.py`、`python -m unittest discover -s tests`，GitHub Actions 在 Python 3.12/3.13 上全部执行通过。
 
 ## 原创行程规划模块（travel_planning）
 
@@ -157,7 +164,7 @@ day1_first = next(i["name"] for i in plan2["days"][0]["items"] if i["type"] == "
 plan3 = replace_spot_in_plan(plan2, 1, day1_first, plan2["request"])
 ```
 
-### 运行单元测试（67 个离线单测）
+### 运行单元测试（70 个离线单测）
 
 ```bash
 pip install -e ".[dev]"

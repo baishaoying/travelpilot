@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import httpx
+from offline_env import isolate_offline_runtime
 
 import travel_assistant.llm as llm
 from travel_assistant.dialogue import DialogueEngine
@@ -21,6 +22,8 @@ from travel_assistant.models import SessionContext
 from travel_assistant.runtime import get_runtime
 from travel_assistant.storage import Storage
 from travel_assistant.tools import ToolContext, execute_tool
+
+isolate_offline_runtime()
 
 
 class RefundAndWriteAtomicityTests(unittest.TestCase):
@@ -458,6 +461,109 @@ class LLMResilienceTests(unittest.TestCase):
         self.assertTrue(
             any("保留已获取的工具结果" in s.get("detail", "") for s in fb_steps), fb_steps
         )
+
+
+class FCFakeConfirmationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.eng = DialogueEngine(db_path=str(Path(self.tmp.name) / "fake_c.db"))
+        self.rt = get_runtime()
+        self.orig = self.rt.snapshot()
+        self.rt.update(
+            llm_enabled=True,
+            api_key="test-key",
+            base_url="http://127.0.0.1:9/v1",
+            model="mock-fc",
+            agent_mode="function_calling",
+        )
+
+    def tearDown(self) -> None:
+        c = self.orig
+        self.rt.update(
+            llm_enabled=c.llm_enabled,
+            api_key=c.api_key or " ",
+            base_url=c.base_url,
+            model=c.model,
+            agent_mode=c.agent_mode,
+        )
+        if not c.api_key:
+            self.rt.update(clear_api_key=True, llm_enabled=False)
+        self.tmp.cleanup()
+
+    def test_fake_confirmation_without_pending_triggers_tool_call_correction(self):
+        calls = []
+
+        def fake_tools(messages, tools, **kwargs):
+            calls.append(messages)
+            if len(calls) == 1:
+                # Model hallucinates host confirmation prompt without calling tool
+                return {
+                    "content": "即将为订单 TP2026002 提交退款申请。请确认是否执行（回复「确认」执行）。",
+                    "tool_calls": [],
+                }
+            # After host correction message, model calls the real write tool
+            assert any(
+                m.get("role") == "system" and "没有任何已登记的待确认写操作" in m.get("content", "")
+                for m in messages
+            )
+            return {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "call_fix",
+                        "name": "apply_refund",
+                        "arguments": {"order_id": "TP2026002"},
+                        "raw_arguments": '{"order_id":"TP2026002"}',
+                    }
+                ],
+            }
+
+        with mock.patch("travel_assistant.fc_agent.chat_completion_tools", side_effect=fake_tools):
+            r = self.eng.handle("fc_fix1", "帮我退掉订单 TP2026002")
+
+        self.assertEqual(len(calls), 2)
+        pending = self.eng.storage.load_session("fc_fix1").pending_action
+        self.assertIsNotNone(pending)
+        self.assertEqual(pending["tool"], "apply_refund")
+        self.assertIn("回复「确认」", r["text"])
+        self.assertEqual(self.eng.storage.get_order("TP2026002")["status"], "待出行")
+        guard_steps = [
+            s for s in r["trace"]["steps"] if s.get("status") == "fake_confirmation_blocked"
+        ]
+        self.assertEqual(len(guard_steps), 1)
+
+    def test_persistent_fake_confirmation_replaced_after_one_correction(self):
+        calls = []
+
+        def always_fake(messages, tools, **kwargs):
+            calls.append(messages)
+            return {
+                "content": "即将提交退款申请。请回复「确认」执行本次退款。",
+                "tool_calls": [],
+            }
+
+        with mock.patch("travel_assistant.fc_agent.chat_completion_tools", side_effect=always_fake):
+            r = self.eng.handle("fc_fix2", "帮我退掉订单 TP2026002")
+
+        # Exactly 1 initial attempt + 1 bounded self-correction round, then replaced.
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(self.eng.storage.load_session("fc_fix2").pending_action)
+        self.assertIn("还没有登记任何待确认的申请", r["text"])
+        self.assertNotIn("请回复「确认」", r["text"])
+        self.assertEqual(self.eng.storage.get_order("TP2026002")["status"], "待出行")
+
+    def test_fc_nonstream_reply_streaming_matches_final_text(self):
+        with mock.patch(
+            "travel_assistant.fc_agent.chat_completion_tools",
+            return_value={"content": "  为您查到订单 TP2026001 状态正常。  ", "tool_calls": []},
+        ):
+            events = list(self.eng.handle_stream("fc_stream_s", "查订单"))
+
+        deltas = [e["text"] for e in events if e.get("type") == "delta"]
+        finals = [e["data"] for e in events if e.get("type") == "final"]
+        self.assertEqual(len(finals), 1)
+        self.assertEqual("".join(deltas), finals[0]["text"])
+        self.assertEqual(finals[0]["text"], "为您查到订单 TP2026001 状态正常。")
 
 
 class EmbeddingAndStorageResilienceTests(unittest.TestCase):

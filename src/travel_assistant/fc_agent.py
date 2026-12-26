@@ -13,6 +13,7 @@ Key safety properties (independent of model obedience):
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -30,12 +31,19 @@ MAX_TOOL_ROUNDS = 4
 _SYSTEM_PROMPT = """你是 TravelPilot 旅游智能体（Agent），可以通过工具完成行程规划、行程调整、知识检索与订单/售后业务办理。
 
 工作准则：
-1. 回答政策、退款规则、发票、出行常识或当地攻略类问题前，优先调用 `search_knowledge` 获取有来源的资料，不要凭记忆编造政策数字；回答中引用资料时用 [1]、[2] 标注来源序号。
-2. 用户要求规划行程时调用 `plan_trip`（目的地、天数从用户话里提取；未给出的预算/出发地不必反复追问，可用默认值）。
-3. 调整已有行程（换景点、雨天换室内、改出发日期）时直接调用对应工具；查订单调 `query_order`，查套餐调 `search_products`。
-4. 写操作工具（退款、下单、开票、改出行人）会被宿主系统的安全护栏拦截并要求用户二次确认。收到 `needs_confirmation` 结果时，不要重复调用，直接用一句话告诉用户“请回复「确认」执行或「取消」放弃”。
-5. 工具返回 `error` 时，如实向用户解释原因并给出可行建议（例如换订单号、检查不可退规则），不要假装操作成功。
-6. 回答自然简洁（200 字以内），不要向用户暴露原始 JSON 字段名。"""
+1. 区分「咨询规则」与「办理业务」：用户询问退款规则/手续费/发票政策/出行常识/当地攻略时调用 `search_knowledge` 获取有来源的资料；用户明确要求办理退款、预订下单、开发票、修改出行人时，必须调用对应的写工具办理，不要用 `search_knowledge` 代替办理。
+2. 用户要求规划新行程时调用 `plan_trip`（目的地、天数从用户话里提取；未给出的预算/出发地可用默认值，不必反复追问）。调整已有行程（换景点、雨天换室内、改出发日期）时直接调用对应工具；查订单调 `query_order`；查套餐调 `search_products`。
+3. **立即发起写申请（最重要）**：只要用户表达了退款/下单/开票/改出行人的办理意愿且必填参数齐全（如已知订单号），就**立即调用对应写工具**。**严禁在调用写工具前只用文字向用户征求确认**——宿主安全护栏会在工具内部自动把请求登记为「待确认」并冻结参数快照（此时尚未扣款或修改任何数据），不需要你提前口头确认。若缺少必填参数（如不知道订单号），先调用 `query_order` 查询或直接向用户询问缺失信息，不要空参调用。
+4. 收到写工具返回 `needs_confirmation` 结果时，不要重复调用工具，直接把宿主给出的提示简洁转达给用户（告知回复「确认」执行或「取消」放弃）。只有当你的上下文里确实存在 `pending_action` 待确认操作时，用户回复「确认」才会真正执行。
+5. 工具返回 `error` 时，如实解释原因并给出可行建议（例如换订单号、特价不可退就解释规则），不要假装成功，也不要在工具返回前编造申请单号。
+6. 真实性约束：所有景点名称、价格、订单状态、政策数字和日期信息必须严格来自工具返回结果或用户提供的信息，禁止编造工具结果里不存在的景点名称、节假日放假安排或优惠承诺。政策与攻略回答引用资料时用 [1]、[2] 标注来源序号。
+7. 表达风格：自然简洁口语化，控制在 250 字以内（最多 4 个要点），不要向用户暴露原始 JSON 字段名，也不要堆砌无关的延伸推销。"""
+
+# Detects model hallucinating the host's confirmation prompt without ever calling
+# a write tool (observed on real Qwen flash models when left to free-form text).
+_FAKE_CONFIRM_RE = re.compile(
+    r"(回复\s*[「\"“]?(?:确认|确定)[」\"”]?.*(?:执行|办理|生效)|确认是否执行|请确认是否执行)"
+)
 
 
 def _dedup(items: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
@@ -200,6 +208,7 @@ def run_function_calling_turn(
 
     tools = openai_tools_payload()
     tool_summaries: list[str] = []
+    fake_confirm_corrected = False
     extra = tctx.trace_extra
 
     def build_reply(body_text: str) -> Reply:
@@ -207,14 +216,20 @@ def run_function_calling_turn(
         intent = "knowledge"
         if extra.get("plan"):
             intent = "plan"
-        elif extra.get("orders") or extra.get("products") or tool_summaries:
+        elif extra.get("orders") or extra.get("products") or ctx.pending_action:
             intent = "task"
+        if intent == "task" and tool_summaries:
+            task_label = "Function Calling 工具调用"
+        elif ctx.pending_action:
+            task_label = "写操作待用户确认"
+        else:
+            task_label = None
         return Reply(
             text=body_text.strip() or _fallback_text_from_extra(extra, tool_summaries),
             intent=intent,
             intent_label=INTENT_LABELS.get(intent, "助手回复"),
             session_id=ctx.session_id,
-            task_label="Function Calling 工具调用" if intent == "task" and tool_summaries else None,
+            task_label=task_label,
             sources=sources[:4],
             products=extra.get("products", [])[:4],
             orders=_dedup(extra.get("orders", []), "order_id")[:4],
@@ -278,11 +293,43 @@ def run_function_calling_turn(
         calls = resp["tool_calls"]
         if not calls:
             content = (resp.get("content") or "").strip()
+            # Guard against hallucinated confirmation prompts when no write tool
+            # actually ran and no pending_action snapshot exists in storage.
+            if not ctx.pending_action and _FAKE_CONFIRM_RE.search(content):
+                if not fake_confirm_corrected and round_idx < MAX_TOOL_ROUNDS - 1:
+                    fake_confirm_corrected = True
+                    trace.add(
+                        "guardrail",
+                        "模型未调用写工具却输出了确认话术，已拦截并要求其真正调用工具发起申请",
+                        status="fake_confirmation_blocked",
+                    )
+                    messages.append({"role": "assistant", "content": content})
+                    messages.append(
+                        {
+                            "role": "system",
+                            "content": (
+                                "宿主系统校验：当前没有任何已登记的待确认写操作（你刚才没有调用写工具），"
+                                "绝对不能让用户回复「确认」。若用户想办理退款/下单/开票/修改，请立即调用对应写工具发起申请；"
+                                "若信息不足请直接询问缺失信息；若只是政策解释请直接回答规则。"
+                            ),
+                        }
+                    )
+                    continue
+                trace.add(
+                    "guardrail",
+                    "拦截无真实待确认快照的假确认话术，替换为诚实的操作引导",
+                    status="fake_confirmation_replaced",
+                )
+                content = (
+                    "当前系统里还没有登记任何待确认的申请（刚才的请求没有进入正式办理流程）。"
+                    "请直接告诉我具体订单号或套餐编号，我会立即调用系统为你发起申请，"
+                    "登记成功后你再回复「确认」即可执行。"
+                )
             trace.add(
                 "reply", f"模型生成最终回复（第 {round_idx + 1} 轮无工具调用）", latency_ms=ms
             )
-            if content and on_token is not None:
-                on_token(content)
+            # Non-stream FC answers are emitted via handle_stream's smooth chunking
+            # path so streamed deltas and final text match character-for-character.
             ctx.plan = tctx.current_plan
             return build_reply(content)
 

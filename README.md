@@ -132,7 +132,7 @@ python -m travel_assistant.mcp_server --http --port 18084  # Streamable HTTP（�
 
 ### 6. 单元测试与质量门禁
 
-共 **77 个离线单元测试**（含真实 MCP stdio 子进程协议测试、OpenAI HTTP Mock、模型传 `confirmed=true` 自授权防护、跨实例/跨线程并发确认原子消费与幂等防重、向量磁盘缓存跨实例复用与语料失效重算、城市先验排序；以及 `tests/test_stability.py` 新增并发/故障注入与假确认回归测试：跨实例并发退款与开票唯一成功、看板写与聊天并发锁互斥、重置防会话复活、`plan` 局部合并不覆盖历史、LLM 503/连接错误退避重试、400/读超时不重试、熔断快速失败与 bypass 探活恢复、FC 第 2 轮失败保留工具结果收尾、**假确认话术拦截纠正/诚实替换兜底、FC 流式增量与最终文本逐字一致**、向量模型并发单次初始化、编码器冷却自愈、WAL 与摘要列查询不解析 JSON、API 超长输入 422）。
+共 **79 个离线单元测试**（含真实 MCP stdio 子进程协议测试、OpenAI HTTP Mock、模型传 `confirmed=true` 自授权防护、跨实例/跨线程并发确认原子消费与幂等防重、向量磁盘缓存跨实例复用与语料失效重算、城市先验排序；以及 `tests/test_stability.py` 新增并发/故障注入与假确认回归测试：跨实例并发退款与开票唯一成功、看板写与聊天并发锁互斥、重置防会话复活、`plan` 局部合并不覆盖历史、LLM 503/连接错误退避重试、400/读超时不重试、熔断快速失败与 bypass 探活恢复、FC 第 2 轮失败保留工具结果收尾、**假确认话术拦截纠正/诚实替换兜底、FC 流式增量与最终文本逐字一致**、向量模型并发单次初始化、编码器冷却自愈、WAL 与摘要列查询不解析 JSON、API 超长输入 422）。
 
 **本地配置与测试隔离**：通过页面开启的真实大模型配置会持久化在被 git 忽略的 `config/assistant_llm.local.json`；单测通过 `TP_RUNTIME_CONFIG` 环境变量（显式 `RuntimeStore(path=...)` 优先于环境变量）配合 `tests/offline_env.py` 统一指向独立临时配置并强制离线默认——即使本机已开启真实 LLM，跑单测也不会误发外部模型请求、消耗真实额度或污染本地配置文件。本地门禁：`ruff check src tests`、`ruff format --check src tests`、`python scripts/validate_datasets.py`、`python -m unittest discover -s tests`，GitHub Actions 在 Python 3.12/3.13 上全部执行通过。
 
@@ -177,7 +177,7 @@ day1_first = next(i["name"] for i in plan2["days"][0]["items"] if i["type"] == "
 plan3 = replace_spot_in_plan(plan2, 1, day1_first, plan2["request"])
 ```
 
-### 运行单元测试（77 个离线单测）
+### 运行单元测试（79 个离线单测）
 
 ```bash
 pip install -e ".[dev]"

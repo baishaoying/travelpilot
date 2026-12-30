@@ -140,10 +140,6 @@ class LauncherTests(unittest.TestCase):
             m_open.assert_called_once_with("http://127.0.0.1:18082")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ColloquialPlanIntentTests(unittest.TestCase):
     def test_common_colloquial_trip_requests_route_to_plan(self):
         from travel_assistant.intents import classify_intent
@@ -159,9 +155,6 @@ class ColloquialPlanIntentTests(unittest.TestCase):
         # Policy / rule questions containing day counts must still stay knowledge.
         self.assertEqual(classify_intent("三日游退款手续费怎么收")[0], "knowledge")
 
-python - <<'EOF'
-from pathlib import Path
-p = Path(r"F:/旅游/README.md")
-s = p.read_text(encoding="utf-8")
-s = s.replace("77 个离线单元测试", "79 个离线单元测试").replace("运行单元测试（77 个离线单测）", "运行单元测试（79 个离线单测）")
-p.write_text(s, encoding="utf-8")
+
+if __name__ == "__main__":
+    unittest.main()

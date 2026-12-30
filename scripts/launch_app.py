@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -142,16 +143,33 @@ def ensure_environment(project_dir: Path, force_install: bool = False) -> Path:
 
     print("[2/3] 正在安装项目依赖（首次安装需要联网，约 1-3 分钟）...")
     env = dict(os.environ, PYTHONPATH=str(project_dir / "src"))
-    install_cmd = [str(py), "-m", "pip", "install", "-e", ".[server]"]
-    r = subprocess.run(install_cmd, cwd=str(project_dir), env=env)
-    if r.returncode != 0:
-        print("默认源安装失败，正在切换到国内镜像（清华 PyPI）重试...")
-        r = subprocess.run(
-            install_cmd + ["-i", MIRROR_URL],
+    installed = False
+    uv_bin = shutil.which("uv")
+    if uv_bin:
+        print("检测到 uv，优先使用 uv 安装依赖（速度更快）...")
+        subprocess.run(
+            [uv_bin, "pip", "install", "--python", str(py), "-e", ".[server]"],
             cwd=str(project_dir),
             env=env,
         )
-    if r.returncode != 0 or not _deps_ok(py, project_dir):
+        installed = _deps_ok(py, project_dir)
+
+    if not installed:
+        has_pip = subprocess.run([str(py), "-c", "import pip"], capture_output=True).returncode == 0
+        if not has_pip:
+            subprocess.run([str(py), "-m", "ensurepip", "--upgrade"], cwd=str(project_dir))
+        install_cmd = [str(py), "-m", "pip", "install", "-e", ".[server]"]
+        r = subprocess.run(install_cmd, cwd=str(project_dir), env=env)
+        if r.returncode != 0:
+            print("默认源安装失败，正在切换到国内镜像（清华 PyPI）重试...")
+            r = subprocess.run(
+                install_cmd + ["-i", MIRROR_URL],
+                cwd=str(project_dir),
+                env=env,
+            )
+        installed = r.returncode == 0 and _deps_ok(py, project_dir)
+
+    if not installed:
         raise RuntimeError(
             "依赖自动安装失败。请检查网络后手动执行：\n"
             f"  {py} -m pip install -e .[server] -i {MIRROR_URL}"

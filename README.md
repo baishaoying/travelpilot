@@ -28,6 +28,19 @@ python -m travel_assistant --port 18082
 
 浏览器打开 `http://127.0.0.1:18082` 即可使用。无需任何配置即可离线体验全部核心功能；如需大模型或联网检索，点击页面右上角 **大模型** / **联网搜索** 开关与「接入设置」按钮即可。
 
+### 一键启动（自动准备环境并打开浏览器）
+
+- **Windows 双击即用**：运行根目录 `start_travelpilot.bat`（纯 ASCII 脚本避免编码问题），或直接运行用 PyInstaller 将 `scripts/launch_app.py` 打包得到的单文件 `TravelPilot.exe`。启动器会自动定位项目目录（支持 exe 放在压缩包解压目录与 `travelpilot-*` 源码文件夹并列）、检查/创建 `.venv`、缺失依赖自动安装（默认源失败自动切换清华镜像重试）、端口被占用自动顺延或复用已运行的本服务，并在 `/api/health` 就绪后自动打开默认浏览器。常用参数：`--no-browser`（不弹浏览器）、`--port`（指定端口）、`--reinstall`（强制重装依赖）、`--project-dir`（手动指定项目路径）。
+- **跨平台命令行一键启动**：`python scripts/launch_app.py`（纯 Python 标准库实现，可在 Python ≥3.11 环境直接运行）。
+- **仅自动打开浏览器**：`python -m travel_assistant --port 18082 --open-browser`（后台线程轮询健康检查通过后调用 `webbrowser.open`，不阻塞 uvicorn 启动；不加该参数时行为与原先一致）。
+
+将启动器打包为独立 exe 的方式：
+
+```bash
+pip install pyinstaller
+pyinstaller --onefile --name TravelPilot scripts/launch_app.py
+```
+
 ## Agent 工程能力：双模执行、MCP Server、Hybrid RAG 与执行轨迹
 
 `travel_assistant` 在保留零 Key 离线状态机的同时，新增了可插拔的 Agent 架构：**原生 Function Calling** 与 **MCP Server 共用同一套 11 个工具注册表**，配合 **Hybrid RAG 混合检索**、**宿主侧写操作二次确认护栏** 与 **逐轮执行轨迹（Trace）** 面板。
@@ -119,7 +132,7 @@ python -m travel_assistant.mcp_server --http --port 18084  # Streamable HTTP（�
 
 ### 6. 单元测试与质量门禁
 
-共 **70 个离线单元测试**（含真实 MCP stdio 子进程协议测试、OpenAI HTTP Mock、模型传 `confirmed=true` 自授权防护、跨实例/跨线程并发确认原子消费与幂等防重、向量磁盘缓存跨实例复用与语料失效重算、城市先验排序；以及 `tests/test_stability.py` 新增并发/故障注入与假确认回归测试：跨实例并发退款与开票唯一成功、看板写与聊天并发锁互斥、重置防会话复活、`plan` 局部合并不覆盖历史、LLM 503/连接错误退避重试、400/读超时不重试、熔断快速失败与 bypass 探活恢复、FC 第 2 轮失败保留工具结果收尾、**假确认话术拦截纠正/诚实替换兜底、FC 流式增量与最终文本逐字一致**、向量模型并发单次初始化、编码器冷却自愈、WAL 与摘要列查询不解析 JSON、API 超长输入 422）。
+共 **77 个离线单元测试**（含真实 MCP stdio 子进程协议测试、OpenAI HTTP Mock、模型传 `confirmed=true` 自授权防护、跨实例/跨线程并发确认原子消费与幂等防重、向量磁盘缓存跨实例复用与语料失效重算、城市先验排序；以及 `tests/test_stability.py` 新增并发/故障注入与假确认回归测试：跨实例并发退款与开票唯一成功、看板写与聊天并发锁互斥、重置防会话复活、`plan` 局部合并不覆盖历史、LLM 503/连接错误退避重试、400/读超时不重试、熔断快速失败与 bypass 探活恢复、FC 第 2 轮失败保留工具结果收尾、**假确认话术拦截纠正/诚实替换兜底、FC 流式增量与最终文本逐字一致**、向量模型并发单次初始化、编码器冷却自愈、WAL 与摘要列查询不解析 JSON、API 超长输入 422）。
 
 **本地配置与测试隔离**：通过页面开启的真实大模型配置会持久化在被 git 忽略的 `config/assistant_llm.local.json`；单测通过 `TP_RUNTIME_CONFIG` 环境变量（显式 `RuntimeStore(path=...)` 优先于环境变量）配合 `tests/offline_env.py` 统一指向独立临时配置并强制离线默认——即使本机已开启真实 LLM，跑单测也不会误发外部模型请求、消耗真实额度或污染本地配置文件。本地门禁：`ruff check src tests`、`ruff format --check src tests`、`python scripts/validate_datasets.py`、`python -m unittest discover -s tests`，GitHub Actions 在 Python 3.12/3.13 上全部执行通过。
 
@@ -164,7 +177,7 @@ day1_first = next(i["name"] for i in plan2["days"][0]["items"] if i["type"] == "
 plan3 = replace_spot_in_plan(plan2, 1, day1_first, plan2["request"])
 ```
 
-### 运行单元测试（70 个离线单测）
+### 运行单元测试（77 个离线单测）
 
 ```bash
 pip install -e ".[dev]"

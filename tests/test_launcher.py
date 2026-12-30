@@ -106,6 +106,25 @@ class LauncherTests(unittest.TestCase):
         ):
             self.assertEqual(launch_app.choose_port("127.0.0.1", 18082), (18084, False))
 
+    def test_bootstrap_python_never_returns_frozen_exe_itself(self):
+        fake_exe = r"F:\fake_dir\TravelPilot.exe"
+        with (
+            mock.patch.object(sys, "frozen", True, create=True),
+            mock.patch.object(sys, "executable", fake_exe),
+            mock.patch.object(launch_app, "_works_as_python", return_value=True),
+        ):
+            boot = launch_app._bootstrap_python()
+        self.assertNotEqual(boot, [fake_exe])
+        assert fake_exe not in boot
+
+    def test_bootstrap_python_skips_broken_or_store_stub_candidates(self):
+        with (
+            mock.patch.object(launch_app, "_works_as_python", side_effect=[False, False, True]),
+            mock.patch.object(launch_app.shutil, "which", return_value=None),
+        ):
+            boot = launch_app._bootstrap_python()
+        self.assertEqual(boot, ["py", "-3.12"])
+
     def test_main_reuses_running_server_and_opens_browser(self):
         with tempfile.TemporaryDirectory() as tmp:
             proj = _make_project(Path(tmp))

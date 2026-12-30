@@ -106,19 +106,40 @@ def venv_python_path(project_dir: Path) -> Path:
     return project_dir / ".venv" / "bin" / "python"
 
 
-def _bootstrap_python() -> str:
-    if sys.version_info >= (3, 11) and Path(sys.executable).is_file():
-        return sys.executable
-    for cmd in (["py", "-3.13"], ["py", "-3.12"], ["python3"], ["python"]):
-        try:
-            r = subprocess.run(
-                cmd + ["-c", "import sys; assert sys.version_info >= (3, 11)"], timeout=15
-            )
-            if r.returncode == 0:
-                return cmd[0]
-        except Exception:
-            continue
-    return sys.executable
+def _works_as_python(prefix: list[str]) -> bool:
+    try:
+        r = subprocess.run(
+            prefix + ["-c", "import sys; assert sys.version_info >= (3, 11)"],
+            capture_output=True,
+            timeout=15,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def _bootstrap_python() -> list[str]:
+    """Return an interpreter command prefix (NOT the frozen exe itself) with Python >= 3.11."""
+    frozen = bool(getattr(sys, "frozen", False))
+    candidates: list[list[str]] = []
+    if not frozen and Path(sys.executable).is_file():
+        candidates.append([sys.executable])
+    candidates.extend([["py", "-3.13"], ["py", "-3.12"]])
+    which_py = shutil.which("python")
+    if (
+        which_py
+        and "WindowsApps" not in which_py
+        and os.path.normcase(which_py) != os.path.normcase(sys.executable)
+    ):
+        candidates.append([which_py])
+    candidates.extend([["py", "-3"], ["python3"], ["python"]])
+
+    for prefix in candidates:
+        if _works_as_python(prefix):
+            return prefix
+    raise RuntimeError(
+        "未找到 Python >= 3.11 解释器。请先安装 Python 3.12/3.13（https://www.python.org/downloads/）后重试。"
+    )
 
 
 def _deps_ok(py: Path, project_dir: Path) -> bool:
@@ -131,11 +152,12 @@ def ensure_environment(project_dir: Path, force_install: bool = False) -> Path:
     py = venv_python_path(project_dir)
     if not py.is_file():
         boot = _bootstrap_python()
-        print(f"[1/3] 未检测到虚拟环境，正在创建 .venv（解释器: {boot}）...")
-        cmd = [boot, "-m", "venv", str(project_dir / ".venv")]
-        if Path(boot).name == "py.exe" or boot == "py":
-            cmd = ["py", "-3", "-m", "venv", str(project_dir / ".venv")]
-        subprocess.run(cmd, cwd=str(project_dir), check=True)
+        print(f"[1/3] 未检测到虚拟环境，正在创建 .venv（解释器: {' '.join(boot)}）...")
+        subprocess.run(
+            boot + ["-m", "venv", str(project_dir / ".venv")],
+            cwd=str(project_dir),
+            check=True,
+        )
 
     if not force_install and _deps_ok(py, project_dir):
         print("[1/3] 运行环境与依赖已就绪，跳过安装。")
